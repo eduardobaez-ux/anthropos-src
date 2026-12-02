@@ -1,0 +1,7 @@
+{
+  "name": "anthropos-web",
+  "private": true,
+  "description": "Compilación de Anthropos web (un solo archivo HTML, compatible con iPad iOS 12+ y Android)",
+  "scripts": { "build": "python3 tools/build_web.py" },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

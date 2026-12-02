@@ -1,0 +1,217 @@
+
+<div class="wrap">
+  <header>
+    <div class="row" id="hBrand" hidden style="margin-bottom:8px"></div>
+    <div class="brandrow"><span id="appMark" aria-hidden="true"></span><div><h1>Anthropos</h1>
+    <div class="tag">Cineantropometría · composición · proporcionalidad · seguimiento</div></div></div>
+    <p class="sub">Ingresa las medidas ISAK en duplicado o triplicado. La herramienta obtiene el valor final (media de dos o mediana de tres), calcula el error técnico de medición (ETM) por sitio y por grupo de variables, y avisa cuando hace falta una tercera medida. Con esos valores calcula el fraccionamiento en 5 componentes de Kerr (1988), ecuaciones de composición corporal de la literatura con sus restricciones de población, el somatotipo de Heath-Carter con somatocarta y comparaciones, y el perfil de proporcionalidad Phantom. Al final genera un reporte en PDF. Puedes importar directamente una planilla PFK (.xlsx).</p>
+  </header>
+
+  <section class="card">
+    <h2><span class="n">1</span>Evaluado y carga de datos</h2>
+    <div class="drop" id="drop">
+      <label><input type="file" id="file" accept=".xlsx,.xls,.json"><span class="btn primary" role="button" tabindex="0" id="fileBtn">Importar PFK (.xlsx) o evaluación (.json)</span></label>
+      <button class="btn" id="demo">Ejemplo ficticio</button><button class="btn" id="clear">Limpiar</button><button class="btn" id="saveJson">Exportar evaluación (.json)</button>
+      <span class="note">También puedes arrastrar el archivo aquí. La PFK se lee desde la Hoja1 (datos, réplicas M1–M3, antropometrista).</span>
+    </div>
+    <div class="form">
+      <label>Nombre o código<input id="iNombre" type="text"></label>
+      <label>Sexo<select id="iSexo"><option value="">—</option><option value="F">Femenino</option><option value="M">Masculino</option></select></label>
+      <label>Fecha de nacimiento<input id="iNac" type="date"></label>
+      <label>Fecha de evaluación<input id="iFecha" type="date"></label>
+      <label>Edad (años)<input id="iEdad" type="number" step="0.1" min="2" max="100" placeholder="se calcula"></label>
+      <label>Deporte o actividad<input id="iAct" type="text"></label>
+      <label>Población de referencia<select id="iPop"><option value="deportista">Deportista</option><option value="general">Población general</option><option value="infantil">Niño o adolescente</option></select></label>
+      <label>Etnia (solo ecuación de Lee)<select id="iEtnia"><option value="">No especificada / blanca / hispana</option><option value="asiatica">Asiática</option><option value="afro">Afrodescendiente</option></select></label>
+      <label>Antropometrista<input id="iEval" type="text"></label>
+      <label>Nivel ISAK<select id="iNivel"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+      <label>Equipo<input id="iEquipo" type="text" placeholder="balanza, calibres, plicómetro, cinta"></label>
+    </div>
+    <details id="bBox"><summary class="note">Institución, laboratorio y logotipo (aparecen en los reportes; se guardan en este navegador)</summary>
+      <div class="form" style="margin-top:8px">
+        <label>Laboratorio o unidad<input id="bLab" type="text" placeholder="por ejemplo: Laboratorio de Fisiología del Ejercicio"></label>
+        <label>Institución<input id="bInst" type="text" placeholder="universidad, club, centro"></label>
+        <label>Departamento o facultad<input id="bDept" type="text"></label>
+        <label>Contacto (dirección, correo, web)<input id="bContact" type="text"></label>
+        <label>Responsable<input id="bResp" type="text"></label>
+        <label>Antropometrista por defecto<input id="bEval" type="text"></label>
+        <label>Nivel ISAK por defecto<select id="bNivel"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+      </div>
+      <div class="row" style="margin-top:8px"><div id="bPrev"></div><label class="btn"><input type="file" id="bLogo" accept="image/png,image/jpeg,image/svg+xml,image/webp" style="position:absolute;width:1px;height:1px;opacity:0">Cargar logotipo</label><button class="btn sm" id="bLogoDel" hidden>Quitar logotipo</button><span class="note" id="bMsg">PNG con fondo transparente o JPG; se reduce automáticamente. Se incluye al exportar la base.</span></div>
+    </details>
+    <details><summary class="note">Evaluación anterior para comparar (opcional)</summary>
+      <div class="row" style="margin-top:8px"><label class="btn"><input type="file" id="filePrev" accept=".xlsx,.xls,.json" style="position:absolute;width:1px;height:1px;opacity:0">Cargar evaluación anterior (PFK o .json)</label><button class="btn sm" id="prevClear">Quitar</button>
+      <span class="note" id="prevMsg">Si cargas una, aparece en la somatocarta, en el perfil Phantom y como Δ en el fraccionamiento.</span></div>
+    </details>
+    <div class="row"><button class="btn primary" id="dbSave2">Guardar en la base</button><span class="note" id="curRec">Evaluación no guardada en la base.</span></div>
+    <div class="msg warn" id="qcBox" hidden></div>
+    <div class="msg" id="loadMsg">Aún no hay datos. Importa una PFK, usa el ejemplo o escribe las medidas en el paso 2.</div>
+  </section>
+
+  <section class="card" id="secProt">
+    <div class="panelhead"><h2><span class="n">2</span>Protocolo de medición</h2><span class="tag" id="pTime"></span></div>
+    <p class="note">No siempre hace falta el perfil completo. Elige qué medir según el tiempo y el evaluado: la tabla de medidas, los análisis y el informe se ajustan solos.</p>
+    <div class="row">
+      <label class="lab">Protocolo <select id="pSel"></select></label>
+      <label class="lab">Medidas por sitio <select id="pReps"><option value="2">2</option><option value="3">3</option></select></label>
+      <button class="btn" id="pSave">Guardar como protocolo propio</button>
+      <button class="btn" id="pDel" hidden>Eliminar protocolo</button>
+      <button class="btn" id="pTpl">Planilla de registro (.xlsx)</button>
+    </div>
+    <p class="note" id="pDesc"></p>
+    <details id="pWantBox"><summary class="note"><b>¿Qué quieres obtener?</b> Toca un análisis para agregar las variables que necesita</summary><div class="chips" id="pWant" style="margin-top:8px"></div></details>
+    <div class="grid2">
+      <div><div class="panelhead"><h3>Variables a medir <span class="note" id="pCount"></span></h3><span class="row"><button class="btn sm" id="pAllOn">Todas</button><button class="btn sm" id="pAllOff">Ninguna</button></span></div><div id="pVars"></div></div>
+      <div><h3>Análisis que habilita</h3><p class="note" style="margin:2px 0 6px">✅ disponible · ◐ parcial (te falta poco) · ✖ no disponible · ⚥ no aplica al sexo</p><div class="tablewrap" style="max-height:440px;overflow-y:auto"><table id="pMatch"></table></div></div>
+    </div>
+    <h3>Informe tipo</h3>
+    <div class="opts" id="pSecInd"></div>
+    <div class="opts" id="pSecCmp"></div>
+    <input type="hidden" id="iProt">
+  </section>
+
+  <section class="card">
+    <div class="panelhead"><h2><span class="n">2</span>Medidas en triplicado</h2>
+      <div class="opts"><label>Tolerancia ISAK <select id="tol"><option value="n2">niveles 2–4 · pliegues 5 %, otras 1 %</option><option value="n1">nivel 1 · pliegues 7,5 %, otras 1,5 %</option></select></label>
+      <label><input type="checkbox" id="byCol" checked> Enter baja por la columna (serie M1, luego M2, luego M3)</label>
+      <label><input type="checkbox" id="mAll"> Mostrar todas las variables (no solo las del protocolo)</label></div></div>
+    <p class="note">Valor final: media de M1 y M2, o mediana si hay M3. «Dif. 1–2» es la diferencia entre las dos primeras medidas como % de su media; si supera la tolerancia y no hay M3, la celda M3 se marca para tomar la tercera medida. «ETM %» es el error técnico de las réplicas de este sitio (DE intrasujeto / media).</p>
+    <div class="tablewrap"><table class="mt" id="mTable"><thead><tr><th>Variable</th><th></th><th>M1</th><th>M2</th><th>M3</th><th class="num">Final</th><th class="num">Dif. 1–2</th><th class="num">ETM %</th><th>Estado</th></tr></thead><tbody></tbody></table></div>
+    <div class="tablewrap"><table id="gTable"><thead><tr><th>Grupo</th><th class="num">Sitios con réplica</th><th class="num">ETM % medio</th><th class="num">ETM % máximo</th><th class="num">Tolerancia</th><th class="num">Fuera de tolerancia</th><th class="num">Falta 3.ª medida</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="card">
+    <h2><span class="n">3</span>ETM por grupo de variables (estudio de fiabilidad)</h2>
+    <p class="note">Para tu control de calidad intraevaluador: elige un grupo, el número de sujetos y de medidas por sujeto, e ingresa las réplicas. ETM = √(Σ(x − x̄ᵢ)² / Σ(kᵢ − 1)), la DE intrasujeto agrupada (equivale a √(Σd²/2n) con dos medidas); ETM % = ETM / media general × 100; R = 1 − ETM²/DE² (Perini et al., 2005). Los datos de cada grupo se conservan al cambiar de grupo y van al reporte.</p>
+    <div class="opts">
+      <label>Grupo <select id="eGroup"></select></label>
+      <label>Sujetos <input type="number" id="eN" min="2" max="60" value="5"></label>
+      <label>Medidas por sujeto <select id="eK"><option value="2">2</option><option value="3">3</option></select></label>
+      <button class="btn sm" id="eFromEval">Agregar la evaluación actual como un sujeto</button>
+      <button class="btn sm" id="eClear">Vaciar este grupo</button>
+    </div>
+    <div class="tablewrap"><table class="et" id="eTable"></table></div>
+    <details><summary class="note">Pegar el bloque desde Excel</summary>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px"><textarea id="ePaste" placeholder="Una fila por sujeto. Columnas en el mismo orden de la tabla: variable 1 M1, variable 1 M2, (M3), variable 2 M1, …"></textarea><div class="row"><button class="btn sm" id="eUsePaste">Usar lo pegado</button></div></div>
+    </details>
+    <div class="tablewrap"><table id="eRes"><thead><tr><th>Variable</th><th class="num">n</th><th class="num">Media</th><th class="num">ETM</th><th class="num">ETM %</th><th class="num">R</th><th class="num">Tolerancia</th><th>Estado</th></tr></thead><tbody></tbody></table></div>
+    <div class="tablewrap"><table id="eAll"><thead><tr><th>Resumen de grupos con datos</th><th class="num">Variables</th><th class="num">Sujetos</th><th class="num">ETM % medio</th><th class="num">ETM % máximo</th><th class="num">Fuera de tolerancia</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="grid2" id="secKerr">
+    <div class="card">
+      <div class="panelhead"><h2><span class="n">4</span>Fraccionamiento en 5 componentes</h2><button class="btn sm" data-png="cKerr">PNG</button></div>
+      <div class="kpis" id="kKpis"></div>
+      <div class="opts"><label><input type="checkbox" id="oAdj"> Ajustar las 5 masas al peso bruto (reparto proporcional de la diferencia)</label></div>
+      <div class="tablewrap"><table class="res" id="kTable"></table></div>
+      <p class="note" id="kNote"></p>
+    </div>
+    <div class="card">
+      <div class="ech" role="img" id="cKerr" style="height:300px" aria-label="Fraccionamiento en 5 componentes"></div>
+      <div class="legend" id="kLeg"></div>
+      <h3>Índices</h3>
+      <div class="tablewrap"><table class="res" id="iTable"></table></div>
+      <details><summary class="note">Cómo se calcula (Kerr, 1988)</summary><div class="steps" id="kSteps" style="margin-top:8px"></div></details>
+    </div>
+  </section>
+
+  <section class="card" id="secEq">
+    <div class="panelhead"><h2><span class="n">5</span>Ecuaciones de composición corporal (análisis secundario)</h2><button class="btn sm" data-png="cEq">PNG</button></div>
+    <div class="opts">
+      <label>Densidad → % grasa <select id="oConv"><option value="siri">Siri (1961)</option><option value="brozek">Brozek et al. (1963)</option></select></label>
+      <label>Pliegue «suprailíaco» de Yuhasz y Faulkner <select id="oSup"><option value="cres">cresta ilíaca (como la PFK)</option><option value="supra">supraespinal</option></select></label>
+      <label><input type="checkbox" id="oShowNa"> Mostrar también las no aplicables</label>
+    </div>
+    <p class="note">Cada ecuación se compara con la población, el sexo y la edad del evaluado (paso 1). Verde: aplicable. Naranja: se puede calcular, pero fuera de la población o del rango de validación. Gris: no aplicable o faltan medidas. Los modelos de 2 componentes estiman <i>grasa</i>; el modelo de Kerr estima <i>tejido adiposo</i>, que además contiene agua y tejido conectivo, por eso su valor es mayor.</p>
+    <div class="tablewrap"><table class="eqt" id="eqTable"></table></div>
+    <div style="max-width:820px"><div class="ech" role="img" id="cEq" style="height:320px" aria-label="Porcentaje de grasa según cada ecuación"></div><div class="legend"><span style="color:var(--accent)">aplicable</span><span style="color:var(--warn)">fuera de población o rango</span><span style="color:var(--adip)">Kerr · % masa adiposa</span></div></div>
+    <h3>Otros modelos</h3>
+    <div class="tablewrap"><table class="eqt" id="omTable"></table></div>
+  </section>
+
+  <section class="grid2" id="secSoma">
+    <div class="card">
+      <div class="panelhead"><h2><span class="n">6</span>Somatotipo de Heath-Carter</h2><button class="btn sm" data-png="cSoma">PNG</button></div>
+      <div class="kpis" id="sKpis"></div>
+      <p class="note" id="sNote"></p>
+      <h3>Comparaciones</h3>
+      <p class="note">Escribe un somatotipo de referencia (una evaluación anterior, la media de un equipo o de un deporte) para ubicarlo en la somatocarta y obtener la distancia al evaluado: SDD (distancia en la somatocarta) y SAD (distancia en el espacio de 3 componentes). Un SDD ≥ 2 o un SAD ≥ 1 se suelen considerar diferencias relevantes.</p>
+      <div class="tablewrap"><table class="ct" id="cTable"><thead><tr><th>Nombre</th><th>Endo</th><th>Meso</th><th>Ecto</th><th class="num">X</th><th class="num">Y</th><th class="num">SDD</th><th class="num">SAD</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="row"><button class="btn sm" id="cAdd">+ comparación</button><button class="btn sm" id="cSelf">Copiar el somatotipo actual como comparación</button><label class="note"><input type="checkbox" id="cLines" checked> unir con líneas al evaluado</label></div>
+      <details><summary class="note">Cómo se calcula</summary><div class="steps" id="sSteps" style="margin-top:8px"></div></details>
+    </div>
+    <div class="card">
+      <div class="ech" role="img" id="cSoma" style="height:560px" aria-label="Somatocarta"></div>
+      <div class="legend" id="sLeg"></div>
+    </div>
+  </section>
+
+  <section class="card" id="secPh">
+    <div class="panelhead"><h2><span class="n">7</span>Proporcionalidad Phantom</h2><span class="note">z = (v · (170,18 / estatura)^d − P) / s · Ross y Wilson (1974)</span></div>
+    <p class="note">Perfil de proporcionalidad clásico: cada variable se escala a la estatura del Phantom (170,18 cm) y se expresa como puntaje z. El cero es el Phantom; la franja sombreada es ±1. Un z positivo indica que la variable es proporcionalmente mayor que en el Phantom. Si cargaste una evaluación anterior, aparece en gris con línea discontinua.</p>
+    <div class="ph" id="phCharts"></div>
+    <details><summary class="note">Tabla de puntajes z</summary><div class="tablewrap" style="margin-top:8px"><table class="res" id="phTable"></table></div></details>
+  </section>
+
+  <section class="card" id="secDB">
+    <h2><span class="n">8</span>Base de evaluaciones y comparación</h2>
+    <p class="note">Las evaluaciones se guardan en este navegador, en este equipo, y quedan disponibles al volver a abrir la calculadora. Para respaldarlas o llevarlas a otro equipo, exporta la base (.json) e impórtala allá. Si mueves o renombras el archivo HTML, el navegador puede tratarlo como otra página: importa ahí tu respaldo. Los resultados se recalculan con las fórmulas vigentes cada vez que se muestran.</p>
+    <div class="row">
+      <button class="btn primary" id="dbSave">Guardar en la base</button><button class="btn" id="dbSaveNew">Guardar como evaluación nueva</button>
+      <label class="btn"><input type="file" id="dbImport" accept=".xlsx,.xls,.json" multiple style="position:absolute;width:1px;height:1px;opacity:0">Importar PFK o respaldo (varios archivos)</label>
+      <button class="btn" id="dbExport">Exportar base (.json)</button>
+      <input type="search" id="dbFilter" placeholder="Buscar evaluado" style="border:1px solid var(--line);border-radius:8px;padding:6px 9px;background:var(--surface);min-width:180px">
+      <span class="note" id="dbCount"></span>
+    </div>
+    <div class="msg" id="dbMsg">Guarda la evaluación actual o importa tus PFK. Marca 2 a 6 evaluaciones (o «Comparar todas» en un evaluado) para compararlas.</div>
+    <div class="tablewrap"><table id="dbTable"><thead><tr><th>Comparar</th><th class="num">Fecha</th><th>Actividad</th><th class="num">Masa kg</th><th class="num">Σ6 mm</th><th class="num">Adiposa %</th><th class="num">Muscular kg</th><th class="num">Somatotipo</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="row"><span class="note" id="cmpCount"></span><button class="btn sm" id="cmpClear">Quitar selección</button></div>
+    <p class="note" id="cmpHint">Selecciona al menos 2 evaluaciones para ver la comparación.</p>
+    <div id="cmpBox" hidden class="stack">
+      <div class="legend" id="cmpLeg" style="font-size:13.5px"></div><p class="note" id="cmpWarn" style="color:var(--warn)"></p>
+      <div class="msg warn" id="cmpQC" hidden></div>
+      <div class="kpis" id="cmpKpis"></div>
+      <h3>Resumen de cambios</h3>
+      <div class="tablewrap"><table class="res" id="cmpKTable"></table></div>
+      <p class="note">Δ total: última menos primera evaluación. <b>CMD95</b>: cambio mínimo detectable al 95 % = 1,96 · √2 · ETM, con el ETM propagado a cada variable por simulación (Monte Carlo). Un cambio mayor que el CMD95 es <b>real</b>; uno menor no se distingue del error de medida.</p>
+      <div class="panelhead"><h3>Seguimiento por variable · cada panel con su propia escala</h3><button class="btn sm" id="cmpVarsBtn">Elegir variables</button></div>
+      <div class="chips" id="cmpVars" hidden></div>
+      <div class="smgrid" id="cmpPanels"></div>
+      <p class="note">Banda gris: 1.ª evaluación ± CMD95. Punto relleno: el cambio respecto de la evaluación anterior supera el CMD95. Δ: última − primera (± CMD95).</p>
+      <div class="grid2">
+        <div><div class="panelhead"><h3>Composición en 5 componentes</h3><span class="row"><span class="seg" id="cmpUnit"><button aria-pressed="true" data-u="kg">kg</button><button aria-pressed="false" data-u="pct">% peso</button></span><button class="btn sm" data-png="cmpMass">PNG</button></span></div>
+          <div class="ech" role="img" id="cmpMass" style="height:340px" aria-label="Composición en 5 componentes por evaluación"></div></div>
+        <div><div class="panelhead"><h3>Pliegues cutáneos, sitio por sitio</h3><button class="btn sm" data-png="cmpSkin">PNG</button></div>
+          <div class="ech" role="img" id="cmpSkin" style="height:360px" aria-label="Pliegues por sitio y evaluación"></div></div>
+      </div>
+      <div class="grid2" id="cmpSomaBox">
+        <div class="stack"><h3>Somatotipo</h3><div class="tablewrap"><table class="res" id="cmpSTable"></table></div><p class="note" id="cmpSNote"></p></div>
+        <div><div class="panelhead"><span class="note">Las flechas siguen el orden cronológico.</span><button class="btn sm" data-png="cmpSoma">PNG</button></div><div class="ech" role="img" id="cmpSoma" style="height:520px" aria-label="Somatocarta con la evolución"></div></div>
+      </div>
+      <div id="cmpPhBox"><h3>Proporcionalidad Phantom</h3><div class="ph" id="cmpPh"></div></div>
+      <details><summary class="note">ETM usado para el cambio mínimo detectable y su fuente</summary><div class="tablewrap" style="margin-top:8px"><table class="res" id="cmpEtm"></table></div></details>
+      <div class="opts"><label style="width:100%;flex-direction:column;align-items:stretch;gap:4px">Comentarios para el informe de seguimiento<textarea id="cmpNotes" placeholder="Interpretación del seguimiento, recomendaciones…"></textarea></label>
+        <label><input type="checkbox" id="cmpBoxLines" checked> Dejar líneas para escribir a mano</label></div>
+      <div class="exports"><button class="btn primary" id="cmpPdf">Informe de seguimiento (PDF)</button><button class="btn" id="cmpPrev">Vista previa</button><button class="btn" id="cmpCsv">Datos del seguimiento (CSV)</button></div>
+      <div id="cmpPreview" class="preview" hidden></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="n">9</span>Reporte</h2>
+    <p class="note">Informe A4: composición corporal en 5 componentes e índices, ecuaciones con sus alertas, somatotipo con somatocarta, perfil Phantom, medidas con su ETM y comentarios con métodos y referencias. Las páginas siguen el «Informe tipo» del protocolo (paso 2).</p>
+    <div class="opts" style="align-items:flex-start;flex-direction:column;gap:6px">
+      <label style="width:100%;flex-direction:column;align-items:stretch;gap:4px">Comentarios del evaluador<textarea id="rNotes" placeholder="Observaciones, recomendaciones, próximos pasos… Los saltos de línea se respetan."></textarea></label>
+      <label><input type="checkbox" id="rBox" checked> Dejar líneas para escribir a mano</label>
+      <label><input type="checkbox" id="rEq" checked> Incluir en el reporte solo las ecuaciones aplicables o con alerta (no las grises)</label>
+    </div>
+    <div class="exports"><button class="btn primary" id="rPdf">Generar reporte PDF</button><button class="btn" id="rPrev">Vista previa</button><button class="btn" id="rHtml">Descargar como HTML</button><button class="btn" id="dlCsv">Resultados (CSV)</button><span class="note" id="rMsg" role="status" aria-live="polite"></span></div>
+    <div id="rPreview" class="preview" hidden></div>
+  </section>
+
+  <footer>
+    <span>Fraccionamiento: Kerr DA (1988), tesis de maestría, Simon Fraser University · Ross WD, Kerr DA (1991). Proporcionalidad: Ross WD, Wilson NC (1974) · Ross WD, Marfell-Jones MJ (1991). Somatotipo: Carter JEL, Heath BH (1990). ETM: Perini TA, et al. Rev Bras Med Esporte. 2005;11(1):81‑85. Protocolo: ISAK (Esparza-Ros F, et al., 2019).</span>
+    <span><b>Anthropos</b> web · versión <b id="fVer"></b> · © 2026 Eduardo Báez San Martín · Laboratorio de Fisiología del Ejercicio, Universidad de Playa Ancha · Licencia GPL-3.0 con atribución obligatoria. Fórmulas basadas en la Planilla de Fraccionamiento Kineantropométrico (PFK), auditadas contra la literatura. Funciona sin conexión: los datos se procesan y se guardan solo en tu navegador.</span>
+    <span><b>Cómo citar:</b> <span id="fCite"></span></span>
+  </footer>
+</div>

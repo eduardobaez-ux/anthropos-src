@@ -1,0 +1,18 @@
+# Temas claro y oscuro: se elige en ⋮ → Settings → Theme (por defecto sigue al sistema operativo).
+[theme.light]
+primaryColor = "#1c5cab"
+backgroundColor = "#fcfcfb"
+secondaryBackgroundColor = "#f3f2ee"
+textColor = "#0b0b0b"
+
+[theme.dark]
+primaryColor = "#6da7ec"
+backgroundColor = "#14181f"
+secondaryBackgroundColor = "#1d232c"
+textColor = "#f0efec"
+
+[server]
+maxUploadSize = 50
+
+[browser]
+gatherUsageStats = false

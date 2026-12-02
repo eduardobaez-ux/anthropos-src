@@ -1,0 +1,193 @@
+# Anthropos · Cineantropometría
+
+**Versión web (tablet/iPad, sin instalación):** https://eduardobaez-ux.github.io/anthropos/
+· **Código fuente:** https://github.com/eduardobaez-ux/anthropos-src · Licencia GPL-3.0.
+© 2026 Eduardo Báez San Martín · Laboratorio de Fisiología del Ejercicio, Universidad de Playa Ancha.
+
+Aplicación local para procesar la **Planilla de Fraccionamiento Kineantropométrico (PFK)**:
+fraccionamiento en 5 componentes (Kerr, 1988), somatotipo de Heath-Carter, proporcionalidad
+Phantom, ecuaciones de % de grasa, error técnico de medición (ETM) y **seguimiento longitudinal**
+con cambio mínimo detectable.
+
+El motor de cálculo es una traducción fiel del motor de la «Calculadora cineantropométrica»
+(HTML). `tests/test_engine_vs_js.py` lo compara con el JS original en 404 casos.
+
+## Instalación rápida (cualquier computador)
+
+Arma el paquete una vez:
+
+```bash
+.venv/bin/python tools/empaquetar.py          # → dist/Anthropos-1.0.0.zip (0,6 MB)
+```
+
+Copia el ZIP al otro computador, descomprímelo y:
+
+| Sistema | Paso único |
+|---|---|
+| Windows 10/11 | doble clic en **Instalar en Windows.bat** |
+| macOS | clic derecho en **Instalar en Mac.command** → Abrir |
+| Linux | `bash "Instalar en Linux.sh"` |
+
+No necesita Python ni permisos de administrador: el instalador usa [uv](https://docs.astral.sh/uv/),
+que descarga Python 3.12 y las bibliotecas (≈ 5 min la primera vez, con internet). Crea el ícono
+**Anthropos** en el Escritorio y en el menú. Al abrirlo, `lanzador.py` inicia el servidor
+local (puerto 8510) y abre el navegador; si ya estaba corriendo, solo abre el navegador. El menú del
+ícono tiene «Detener el servidor local».
+
+Al actualizar, el instalador reemplaza el programa y conserva `datos/` (evaluaciones y protocolos).
+Para usar la carpeta actual sin copiarla: `bash instalar/instalar_linux_mac.sh --aqui`.
+
+## Identidad visual
+
+`tools/marca.py` genera todo en `marca/`: logotipo (SVG/PNG), ícono (PNG 16–1024, `.ico`, `.icns`),
+9 fondos de pantalla 4K en `marca/fondos_escritorio/` y piezas para redes en `marca/redes/`.
+La marca es un anillo de 5 segmentos proporcionales al fraccionamiento de Kerr (la masa muscular en
+color de acento) con un punto central, en la misma familia visual que Somatotipo Heath-Carter.
+
+En la app:
+
+1. **Barra lateral → Cargar**: arrastra una o varias PFK (`.xlsx`) o evaluaciones `.json`.
+   Puedes cargar todas las evaluaciones de un atleta de una vez.
+2. **💾 Guardar**: guarda las evaluaciones en `datos/evaluaciones/`, que queda disponible al reabrir la app.
+3. **📈 Seguimiento**: informe comparativo (≥ 2 evaluaciones del mismo evaluado).
+4. **🧍 Evaluación individual**: resultados, medidas M1–M3 editables y ETM de la sesión.
+5. **🎯 ETM · fiabilidad**: estudio de fiabilidad intraevaluador; sus ETM se pueden aplicar al seguimiento.
+
+## Protocolos a medida (pestaña «🧩 Protocolo · nueva evaluación»)
+
+No siempre hace falta el perfil completo. Arma el protocolo según el tiempo y el evaluado:
+
+1. **Protocolo base**: perfil completo, restringido ISAK, tamizaje (% grasa, IMC, cintura y somatotipo),
+   somatotipo, Kerr, seguimiento de deportista, o uno propio.
+2. **¿Qué quieres obtener?**: elige análisis (somatotipo, % grasa Yuhasz-Carter, cintura/estatura…) y se
+   agregan las variables mínimas que necesitan.
+3. **Variables**: también puedes marcar y desmarcar variables directamente. La tabla muestra al instante
+   qué análisis quedan ✅ disponibles, ◐ parciales (con lo que falta) o ✖ no disponibles, y el tiempo estimado.
+4. **Informe tipo**: elige qué secciones llevan el informe individual y el comparativo; solo se ofrecen las
+   que tus variables permiten (p. ej. sin Phantom para evaluados alejados de la referencia).
+5. **Guardar** el protocolo (`datos/protocolos.json`) y descargar la **planilla de registro (.xlsx)**
+   para imprimir o llenar en terreno. La planilla llena se carga en la barra lateral como cualquier PFK.
+6. **Nueva evaluación**: formulario con solo las variables del protocolo.
+
+Cada evaluación recuerda su protocolo: los avisos de control de calidad y las secciones del informe se
+ajustan a él (una evaluación de tamizaje no avisa «Kerr incompleto»). En `plantillas/` hay planillas
+de ejemplo.
+
+El catálogo de análisis (`pfk/protocols.py`) toma los requisitos del propio motor, así que siempre
+coincide con lo que se puede calcular. El tiempo estimado es orientativo (preparación + marcaje +
+réplicas) y se ajusta en `SEC_MEASURE` / `SEC_MARK`.
+
+## Otras funciones
+
+- **Tabla de medidas en vivo**: al escribir M1–M3 (Enter baja por la columna) se ven el valor final, la diferencia
+  M1–M2, el ETM y el aviso «⚠ tomar 3.ª medida» cuando la diferencia supera la tolerancia ISAK.
+- **Somatotipos de referencia** (pestaña «Evaluación individual»): media de un equipo, de un deporte o una
+  evaluación anterior; se dibujan en la somatocarta y se calcula SDD y SAD respecto del evaluado. Se guardan en
+  `datos/referencias_somatotipo.json` y aparecen también en los informes.
+- **Logotipo institucional** (barra lateral → Institución): aparece en el encabezado de los informes.
+- **Opciones de informe**: líneas para escribir a mano bajo los comentarios; incluir o no las ecuaciones no aplicables.
+- **Modo oscuro**: ⋮ → Settings → Theme (por defecto sigue al sistema). Los gráficos se adaptan; los informes se
+  generan siempre en claro para imprimir.
+
+## Anthropos web (tablet Android, iPad y cualquier navegador)
+
+Versión de un solo archivo HTML, sin instalación ni internet, heredera de la «Calculadora cineantropométrica».
+Incluye las mejoras de la versión de escritorio: lectura de la PFK por etiquetas, control de calidad,
+protocolos a medida con informe tipo, planilla de registro (.xlsx), seguimiento con un panel por variable
+y CMD95 propagado por Monte Carlo, composición apilada, pliegues sitio por sitio e informe de seguimiento en PDF.
+
+```bash
+npm install                          # una vez (instala esbuild)
+.venv/bin/python tools/build_web.py  # → web/ y dist/Anthropos-web-1.0.0.zip
+```
+
+- **Computador o Android**: abrir `web/anthropos.html` (doble clic, o con Chrome en Android).
+- **iPad**: Safari no ejecuta páginas abiertas desde «Archivos». Publica la carpeta `web/` (GitHub Pages,
+  servidor del laboratorio) y en el iPad: Safari → dirección → Compartir → «Agregar a pantalla de inicio».
+  Desde ese ícono abre a pantalla completa y funciona sin internet (iOS 12 o superior).
+- El código se traduce con esbuild para Safari 12 / Chrome 64 y lleva complementos para lo que falta en
+  esos navegadores. `tests/test_web_engine.py` comprueba que el motor web da lo mismo que Python.
+- Los respaldos `.json` se mueven entre versiones: la de escritorio importa la base exportada desde la web
+  y la web importa evaluaciones `.json` de escritorio.
+
+Fuentes en `web_src/` (no editar `web/`, que se genera).
+
+## Línea de comandos
+
+```bash
+.venv/bin/python -m pfk.cli importar "ATLETA SEGUIMIENTO"                        # a la base local
+.venv/bin/python -m pfk.cli informe "ATLETA SEGUIMIENTO" -o informes --pdf --graficos
+```
+
+`informe` genera, por evaluado, el informe comparativo (HTML + PDF), un informe individual por
+evaluación y cada gráfico en SVG, PNG (×3) y PDF.
+
+## Informe comparativo: cómo leerlo
+
+- **Un panel por variable, cada uno con su propia escala** (Σ6 pliegues en mm, % adiposo, masa
+  muscular en kg, etc.). Ninguna variable se aplana por compartir eje con otra.
+- **Banda gris** = 1.ª evaluación ± **CMD95** (cambio mínimo detectable al 95 %).
+  Un punto fuera de la banda se aleja de la línea base más de lo que explica el error de medida.
+- **Punto relleno** = el cambio respecto de la evaluación anterior supera el CMD95.
+- **Tabla de cambios**: Δ total, Δ %, CMD95 y la interpretación («cambio real» / «dentro del error»).
+
+### Cómo se calcula el CMD95
+
+`CMD95 = 1,96 · √2 · ETM`. Para las variables derivadas, el ETM se **propaga por Monte Carlo**:
+cada medida bruta se perturba con N(0, ETM) y se recalculan Kerr, el somatotipo y los índices
+(1500 simulaciones). La DE de cada resultado es su ETM propagado.
+
+El ETM de cada medida bruta sale, en este orden, de:
+
+1. el estudio de fiabilidad que apliques en la pestaña «ETM · fiabilidad»;
+2. las réplicas M1–M3 de las evaluaciones cargadas (DE intrasujeto agrupada, Perini et al., 2005);
+3. masa corporal, estatura, talla sentado y envergadura: 0,2–0,3 % por defecto;
+4. el resto: la tolerancia ISAK (pliegues 5 %, otras 1 %), un valor conservador.
+
+**Recomendación:** ingresa tu ETM intraevaluador real. Con la tolerancia ISAK, los perímetros
+medidos una sola vez tienen un CMD95 amplio y algunos cambios reales pueden quedar «dentro del error».
+
+## Control de calidad al leer la PFK
+
+- Las filas se leen **por etiqueta**, no por número de fila. Así funcionan versiones de la PFK
+  con filas extra (p. ej. «Puño»). El HTML original leía filas fijas.
+- Los `0` y `#DIV/0!` se tratan como datos faltantes.
+- Si la fecha de la planilla no coincide con la del nombre del archivo, se usa la del nombre
+  y se muestra una alerta.
+- Los valores con |z Phantom| > 4 (fuera de pliegues) se marcan como poco plausibles.
+
+## Diferencias con la calculadora HTML
+
+- Los índices que necesitan una medida ausente **no se calculan**. En el HTML, un valor vacío
+  contaba como 0 y aparecían índices falsos (p. ej. «envergadura relativa = 0 %»).
+- Todo lo demás da resultados idénticos (pruebas automáticas contra el JS original).
+
+## Estructura
+
+```
+app.py              aplicación Streamlit
+lanzador.py         abre/detiene el servidor local (lo usan los íconos)
+instalar/           instaladores Windows, macOS y Linux
+tools/marca.py      genera logotipo, íconos y fondos
+tools/empaquetar.py arma el ZIP de distribución
+pfk/variables.py    variables ISAK, Phantom, tolerancias
+pfk/engine.py       motor de cálculo (Kerr, Heath-Carter, Phantom, ecuaciones, ETM, índices)
+pfk/io_pfk.py       lectura de PFK .xlsx y JSON
+pfk/model.py        evaluación y control de calidad
+pfk/tracking.py     seguimiento, ETM propagado y CMD95
+pfk/charts.py       gráficos Plotly y exportación
+pfk/report.py       informes HTML/PDF
+pfk/store.py        base local (datos/evaluaciones/*.json)
+pfk/protocols.py    catálogo de análisis, protocolos y coincidencias
+pfk/template.py     planilla de registro por protocolo
+ui_protocol.py      pestaña de protocolos de la app
+ui_common.py        tabla de medidas en vivo (compartida)
+pfk/cli.py          línea de comandos
+tests/              pruebas (motor vs JS original, lectura de PFK, seguimiento)
+```
+
+Pruebas: `.venv/bin/python -m pytest -q` (las públicas usan un evaluado ficticio; las que usan planillas
+reales van en `tests/local/`, que no se publica).
+
+Referencias: Kerr (1988); Ross y Kerr (1991); Ross y Wilson (1974); Ross y Marfell-Jones (1991);
+Carter y Heath (1990); Perini et al. (2005). PFK: E. Báez San Martín (2008).

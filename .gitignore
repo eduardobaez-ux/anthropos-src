@@ -1,0 +1,23 @@
+# ---- datos de evaluados: NUNCA se publican ----
+datos/
+informes/
+ATLETA SEGUIMIENTO/
+*.xlsx
+!plantillas/*.xlsx
+tests/local/
+
+# ---- se generan solos ----
+.venv/
+node_modules/
+dist/
+web/
+__pycache__/
+*.pyc
+.pytest_cache/
+marca/fondos_escritorio/
+marca/redes/
+marca/hoja_de_marca.png
+
+# ---- local ----
+.claude/
+Calculadora cineantropométrica - ECharts.html

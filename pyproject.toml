@@ -1,0 +1,25 @@
+[project]
+name = "anthropos"
+version = "1.0.0"
+description = "Fraccionamiento de Kerr, somatotipo, proporcionalidad Phantom, ETM y seguimiento longitudinal"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Eduardo Báez San Martín" }]
+dependencies = [
+    "streamlit>=1.40",
+    "plotly>=6.1",
+    "kaleido>=1.0",
+    "openpyxl>=3.1",
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "pillow>=10",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+pfk = "pfk.cli:main"
+
+[tool.setuptools]
+packages = ["pfk"]
