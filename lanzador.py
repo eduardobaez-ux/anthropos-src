@@ -21,6 +21,14 @@ URL = f"http://localhost:{PORT}"
 RUN = ROOT / "datos"
 PID = RUN / "servidor.pid"
 LOG = RUN / "servidor.log"
+STAMP = RUN / "servidor.version"
+
+
+def code_stamp() -> str:
+    """Huella del código: si el programa se actualizó, el servidor en marcha debe reiniciarse
+    (Streamlit recarga app.py, pero deja en memoria la versión antigua de los módulos de pfk/)."""
+    files = [ROOT / "app.py", ROOT / "ui_common.py", ROOT / "ui_protocol.py", *sorted((ROOT / "pfk").glob("*.py"))]
+    return str(max((f.stat().st_mtime_ns for f in files if f.exists()), default=0))
 
 
 def running() -> bool:
@@ -49,6 +57,7 @@ def start():
         kw["start_new_session"] = True
     p = subprocess.Popen(cmd, **kw)
     PID.write_text(str(p.pid))
+    STAMP.write_text(code_stamp())
     for _ in range(120):            # hasta 60 s la primera vez
         if running():
             return True
@@ -69,6 +78,10 @@ def stop():
         except (ProcessLookupError, PermissionError, OSError):
             pass
         PID.unlink(missing_ok=True)
+        for _ in range(20):          # esperar a que libere el puerto
+            if not running():
+                break
+            time.sleep(0.25)
     print("Servidor detenido.")
 
 
@@ -86,6 +99,8 @@ def main():
     if "--stop" in sys.argv:
         stop()
         return
+    if running() and (not STAMP.exists() or STAMP.read_text() != code_stamp()):
+        stop()                       # el código cambió desde que se inició: reiniciar con la versión nueva
     if not running() and not start():
         notify(f"No se pudo iniciar Anthropos. Revisa el registro:\n{LOG}")
         sys.exit(1)
