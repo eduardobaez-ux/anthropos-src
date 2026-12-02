@@ -129,18 +129,19 @@ def tem_table(evals: list[Evaluation], tol_level="n2", user_tem_pct: dict | None
         reps = [ev.M.get(k) or [] for ev in evals]
         g = E.tem_group(reps)
         r = rel_raw.get(k)
+        # «aplicable»: umbral propio del evaluador o de estas evaluaciones (no un valor genérico)
         if r and r.get("pct") is not None and r["n"] >= 5:
-            pct, src = float(r["pct"]), rel_label + (" (CV log)" if r.get("log") else "")
+            pct, src, ap = float(r["pct"]), rel_label + (" (CV log)" if r.get("log") else ""), True
         elif k in user_tem_pct and user_tem_pct[k]:
-            pct, src = float(user_tem_pct[k]), "estudio de fiabilidad"
+            pct, src, ap = float(user_tem_pct[k]), "ETM manual (réplicas intrasesión)", True
         elif g and g["n"] >= 2 and g["temPct"] is not None:
-            pct, src = g["temPct"], f"réplicas M1–M3 ({g['n']} sesiones)"
+            pct, src, ap = g["temPct"], f"réplicas M1–M3 ({g['n']} sesiones)", True
         elif k in BASIC_DEFAULT:
-            pct, src = BASIC_DEFAULT[k], "valor por defecto"
+            pct, src, ap = BASIC_DEFAULT[k], "valor por defecto", False
         else:
-            pct, src = tol_of(k, tol_level), "tolerancia ISAK"
+            pct, src, ap = tol_of(k, tol_level), "tolerancia ISAK", False
         rows.append({"key": k, "variable": VAR[k].name, "grupo": VAR[k].group, "unidad": VAR[k].unit,
-                     "etm_pct": pct, "fuente": src, "tolerancia": tol_of(k, tol_level),
+                     "etm_pct": pct, "fuente": src, "aplicable": ap, "tolerancia": tol_of(k, tol_level),
                      "sesiones_con_replica": g["n"] if g else 0})
     return pd.DataFrame(rows).set_index("key")
 
@@ -212,6 +213,50 @@ class Tracking:
             rows.append({"key": k, "variable": VAR[k].name, "unidad": VAR[k].unit, "inicial": a, "final": b,
                          "delta": b - a, "cmd95": mdc, "real": None if mdc is None else abs(b - a) > mdc})
         return pd.DataFrame(rows)
+
+
+# ------------------------------------------------------------------ mapa corporal (pliegues y perímetros)
+SITE_TEXT = {"aumento": "Aumento que supera el CMD95", "disminucion": "Disminución que supera el CMD95",
+             "no_supera": "No supera el CMD95", "no_disponible": "CMD95 no disponible"}
+SITE_SHORT = {"aumento": "supera el CMD95", "disminucion": "supera el CMD95",
+              "no_supera": "no supera el CMD95", "no_disponible": "CMD95 no disponible"}
+
+
+def site_changes(T: "Tracking", keys=None, ref: str = "prev", side: str = "derecho") -> list[dict]:
+    """Valor anterior, actual y cambio de cada pliegue y perímetro del mapa corporal.
+
+    ref = «prev»: evaluación anterior a la última con ese sitio medido; «first»: la primera.
+    El CMD95 de una medida bruta es 1,96·√2·error%·media(anterior, actual). Solo se usa si el umbral es
+    aplicable al evaluador y a estas evaluaciones (estudio test-retest, ETM manual o réplicas); si el
+    error viene de un valor genérico (tolerancia ISAK), el estado es «CMD95 no disponible».
+    Con el CMD desactivado, estado = None y solo se informan los valores y su diferencia.
+    """
+    from .bodymap import SITES
+    keys = [k for k in (keys or list(SITES)) if k in SITES and k in T.raw]
+    out = []
+    for k in keys:
+        s = T.raw[k].dropna()
+        if len(s) < 2:
+            continue
+        b, db = float(s.iloc[-1]), s.index[-1]
+        a, da = (float(s.iloc[-2]), s.index[-2]) if ref == "prev" else (float(s.iloc[0]), s.index[0])
+        d = b - a
+        cmd = estado = None
+        if T.cmd_on:
+            t = T.tem_raw.loc[k]
+            if bool(t.get("aplicable", False)):
+                cmd = Z95 * math.sqrt(2) * float(t["etm_pct"]) / 100 * (a + b) / 2
+                estado = ("aumento" if d > 0 else "disminucion") if abs(d) > cmd else "no_supera"
+            else:
+                estado = "no_disponible"
+        tipo, vista, lado = SITES[k]
+        dec = 1
+        out.append({"key": k, "nombre": VAR[k].name, "tipo": tipo, "unidad": VAR[k].unit, "dec": dec,
+                    "vista": f"{vista} · {'línea media' if lado == 'centro' else 'lado ' + side}",
+                    "anterior": a, "actual": b, "fecha_anterior": da, "fecha_actual": db, "delta": d,
+                    "cmd95": cmd, "fuente_cmd": str(T.tem_raw.loc[k, "fuente"]) if cmd is not None else "",
+                    "estado": estado, "texto": SITE_TEXT.get(estado, ""), "corto": SITE_SHORT.get(estado, "")})
+    return out
 
 
 def build_tracking(evals: list[Evaluation], opt: Options | None = None, user_tem_pct=None, n_mc=1500,

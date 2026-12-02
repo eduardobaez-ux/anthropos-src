@@ -67,6 +67,12 @@ ANALYSES: list[Analysis] = [
              min_count=10, section="phantom",
              note="Perfil útil desde 10 variables Phantom; el perfil completo necesita todas."),
     Analysis("cor", "Índice córmico", "Forma y proporción", ("sentado", "talla"), section="indices"),
+    Analysis("madurez", "Maduración somática: offset de madurez y edad del PHV (Mirwald, 2002; Moore, 2015)",
+             "Perfil por edad", ("peso", "talla", "sentado"), needs_age=True, section="perfil",
+             note="Niños y jóvenes de 8 a 16 años; necesita fecha de nacimiento y talla sentado."),
+    Analysis("am_tamizaje", "Adulto mayor: IMC, perímetro de pantorrilla y cintura", "Perfil por edad",
+             ("peso", "talla", "pan", "cin"), section="perfil",
+             note="Cortes del adulto mayor (MINSAL), AWGS 2019 / MNA y FID; masa muscular con Lee si hay sus 8 medidas."),
     Analysis("env", "Envergadura relativa", "Forma y proporción", ("env", "talla"), section="indices"),
     Analysis("braq", "Índice braquial", "Forma y proporción", ("rad", "acr"), section="indices"),
     Analysis("aci", "Índice acromio-ilíaco", "Forma y proporción", ("biil", "biac"), section="indices"),
@@ -75,10 +81,12 @@ ANALYSIS = {a.id: a for a in ANALYSES}
 FAMILIES = list(dict.fromkeys(a.family for a in ANALYSES))
 
 # Secciones de informe y qué las habilita
-SECTIONS_IND = {"kerr": "Fraccionamiento en 5 componentes", "indices": "Índices",
+SECTIONS_IND = {"perfil": "Perfil por edad (niños y jóvenes / adulto mayor)",
+                "kerr": "Fraccionamiento en 5 componentes", "indices": "Índices",
                 "ecuaciones": "Ecuaciones de % de grasa", "otros": "Otros modelos (Lee, 4 componentes)",
                 "soma": "Somatotipo", "phantom": "Proporcionalidad Phantom", "medidas": "Medidas y ETM"}
-SECTIONS_CMP = {"resumen": "Resumen de cambios", "paneles": "Seguimiento por variable",
+SECTIONS_CMP = {"resumen": "Resumen de cambios", "mapa": "Mapa corporal de pliegues y perímetros",
+                "paneles": "Seguimiento por variable",
                 "kerr": "Composición en 5 componentes", "pliegues": "Pliegues sitio por sitio",
                 "soma": "Somatotipo", "phantom": "Proporcionalidad Phantom", "etm": "ETM usado"}
 
@@ -119,12 +127,17 @@ def sections_for(vars_, sex="", kind="ind"):
     if kind == "ind":
         s = {ANALYSIS[i].section for i in av}
         s.add("medidas")
+        if {"peso", "talla"} <= vs or "cin" in vs or "pan" in vs:   # algún indicador del perfil por edad
+            s.add("perfil")
         return [k for k in SECTIONS_IND if k in s]
     s = {"resumen", "paneles", "etm"}
     if "kerr" in av:
         s.add("kerr")
     if any(k in vs for k in S8):
         s.add("pliegues")
+    from .bodymap import SITES
+    if any(k in vs for k in SITES):
+        s.add("mapa")
     if "soma" in av:
         s.add("soma")
     if "phantom" in av:
@@ -160,6 +173,8 @@ class Protocol:
     sections_ind: list = field(default_factory=list)   # vacío = todas las disponibles
     sections_cmp: list = field(default_factory=list)
     builtin: bool = False
+    side: str = "derecho"        # lado de medición de los sitios bilaterales (ISAK: derecho)
+    perfil: str = ""             # «ninos» | «adulto_mayor» | «» (según la edad del evaluado)
 
     def analyses(self, sex=""):
         return available(self.vars, sex)
@@ -189,13 +204,27 @@ BUILTIN = [
              vars_for(["imc", "ict", "icc", "eq_yuhC", "soma"]),
              "Para evaluados alejados de la referencia Phantom o con poco tiempo: sin Kerr ni Phantom.", 2,
              sections_ind=["indices", "ecuaciones", "soma", "medidas"],
-             sections_cmp=["resumen", "paneles", "pliegues", "soma", "etm"], builtin=True),
+             sections_cmp=["resumen", "mapa", "paneles", "pliegues", "soma", "etm"], builtin=True),
     Protocol("somatotipo", "Somatotipo de Heath-Carter", vars_for(["soma"]),
              "Las 10 variables del somatotipo antropométrico.", 2, builtin=True),
     Protocol("kerr", "Fraccionamiento de Kerr (5 componentes)", vars_for(["kerr"]),
              "Las 22 variables que pide el modelo de 5 componentes.", 2, builtin=True),
     Protocol("deportista", "Seguimiento de deportista (Kerr + somatotipo + Σ8)", vars_for(["kerr", "soma", "s8", "ict"]),
              "Composición en 5 componentes, somatotipo y Σ 8 pliegues para el seguimiento.", 2, builtin=True),
+    Protocol("ninos", "Niños y jóvenes: maduración, adiposidad y somatotipo",
+             [k for k in ALL_KEYS if k in ("peso", "talla", "sentado", "tri", "sub", "supra", "abd", "mus_p", "pan_p",
+                                           "brel", "bflex", "cin", "pan", "hum", "fem")],
+             "Offset de madurez y edad del PHV (Mirwald; Moore), % grasa pediátrico (Slaughter), cintura/estatura, "
+             "Σ pliegues y somatotipo. Registra la fecha de nacimiento.", 2,
+             sections_ind=["perfil", "indices", "ecuaciones", "soma", "medidas"],
+             sections_cmp=["resumen", "mapa", "paneles", "pliegues", "soma", "etm"], builtin=True, perfil="ninos"),
+    Protocol("adulto_mayor", "Adulto mayor: estado nutricional y tamizaje de sarcopenia",
+             [k for k in ALL_KEYS if k in ("peso", "talla", "tri", "sub", "brel", "cin", "cad", "mmed", "mus_p",
+                                           "pan", "pan_p")],
+             "IMC del adulto mayor, perímetro de pantorrilla (AWGS 2019, MNA), cintura (FID/OMS), área muscular "
+             "del brazo y masa muscular esquelética (Lee) con su índice.", 2,
+             sections_ind=["perfil", "indices", "otros", "medidas"],
+             sections_cmp=["resumen", "mapa", "paneles", "etm"], builtin=True, perfil="adulto_mayor"),
 ]
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -238,7 +267,7 @@ def delete_user(pid):
 def infer(vars_):
     """Protocolo integrado más pequeño que contiene todas las variables medidas (para PFK importadas)."""
     vs = set(vars_)
-    cands = [p for p in BUILTIN if vs <= set(p.vars)]
+    cands = [p for p in BUILTIN if not p.perfil and vs <= set(p.vars)]   # los perfiles por edad se eligen a mano
     return min(cands, key=lambda p: len(p.vars)) if cands else BUILTIN[0]
 
 

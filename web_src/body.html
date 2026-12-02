@@ -54,6 +54,8 @@
     <div class="row">
       <label class="lab">Protocolo <select id="pSel"></select></label>
       <label class="lab">Medidas por sitio <select id="pReps"><option value="2">2</option><option value="3">3</option></select></label>
+      <label class="lab">Perfil por edad <select id="pPerfil"><option value="">Automático según la edad</option><option value="ninos">Niños y jóvenes</option><option value="adulto_mayor">Adulto mayor</option></select></label>
+      <label class="lab">Lado de medición <select id="pSide"><option value="derecho">Derecho (ISAK)</option><option value="izquierdo">Izquierdo</option></select></label>
       <button class="btn" id="pSave">Guardar como protocolo propio</button>
       <button class="btn" id="pDel" hidden>Eliminar protocolo</button>
       <button class="btn" id="pTpl">Planilla de registro (.xlsx)</button>
@@ -136,6 +138,14 @@
       </details>
   </section>
 
+  <section class="card" id="secPerfil" hidden>
+    <h2><span class="n">4</span><span id="pfTitle">Perfil por edad</span></h2>
+    <p class="note" id="pfDesc"></p>
+    <div id="pfMat"></div>
+    <div class="tablewrap"><table class="res pft" id="pfTable"></table></div>
+    <p class="note">Los puntos de corte orientan el tamizaje; no reemplazan la evaluación clínica. Si la edad está fuera del rango de validación de una ecuación, el valor se informa con una alerta.</p>
+  </section>
+
   <section class="grid2" id="secKerr">
     <div class="card">
       <div class="panelhead"><h2><span class="n">4</span>Fraccionamiento en 5 componentes</h2><button class="btn sm" data-png="cKerr">PNG</button></div>
@@ -213,6 +223,10 @@
       <h3>Resumen de cambios</h3>
       <div class="tablewrap"><table class="res" id="cmpKTable"></table></div>
       <p class="note" id="cmpCmdNote">Δ total: última menos primera evaluación. <b>CMD95</b>: cambio mínimo detectable al 95 % = 1,96 · √2 · error de medida (error típico del estudio test-retest del evaluador o, si no hay, ETM de las réplicas propagado por Monte Carlo). Un cambio mayor que el CMD95 es <b>real</b>; uno menor no se distingue del error de medida.</p>
+      <div id="cmpMapBox" class="stack">
+        <div class="panelhead"><h3>Mapa corporal de pliegues y perímetros</h3><span class="seg" id="cmpMapRef"><button aria-pressed="true" data-r="prev">vs anterior</button><button aria-pressed="false" data-r="first">vs primera</button></span></div>
+        <div id="cmpMap" class="stack"></div>
+      </div>
       <div class="panelhead"><h3>Seguimiento por variable · cada panel con su propia escala</h3><button class="btn sm" id="cmpVarsBtn">Elegir variables</button></div>
       <div class="chips" id="cmpVars" hidden></div>
       <div class="smgrid" id="cmpPanels"></div>

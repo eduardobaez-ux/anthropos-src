@@ -25,6 +25,8 @@ def _load_into_state(p: PR.Protocol):
     ss.p_base = p.id
     ss.p_sec_ind = list(p.sections_ind)
     ss.p_sec_cmp = list(p.sections_cmp)
+    ss.p_side = getattr(p, "side", "derecho") or "derecho"
+    ss.p_perfil = getattr(p, "perfil", "") or ""
     ss.pv_ver = ss.get("pv_ver", 0) + 1
 
 
@@ -134,10 +136,20 @@ def render():
     name = g1.text_input("Nombre del protocolo", ss.p_name if not (bp and bp.builtin and set(bp.vars) != vs) else
                          f"{ss.p_name} (modificado)")
     desc = g2.text_input("Descripción", ss.p_desc)
+    side = st.radio("Lado de medición de los sitios bilaterales", ["derecho", "izquierdo"],
+                    index=["derecho", "izquierdo"].index(ss.get("p_side", "derecho")), horizontal=True,
+                    format_func=lambda x: "Derecho (ISAK)" if x == "derecho" else "Izquierdo",
+                    key=f"side_{ss.pv_ver}", help="Define dónde se dibujan los sitios en el mapa corporal del informe.")
+    perfil = st.radio("Perfil por edad del informe", ["", "ninos", "adulto_mayor"],
+                      index=["", "ninos", "adulto_mayor"].index(ss.get("p_perfil", "")), horizontal=True,
+                      format_func=lambda x: {"": "Automático según la edad", "ninos": "Niños y jóvenes",
+                                             "adulto_mayor": "Adulto mayor"}[x], key=f"perfil_{ss.pv_ver}",
+                      help="Automático: niños y jóvenes de 5 a 17 años, adulto mayor desde los 60.")
     unchanged = bp is not None and set(bp.vars) == vs and bp.replicates == reps and \
-        (bp.sections_ind or av_i) == (sec_i or av_i) and (bp.sections_cmp or av_c) == (sec_c or av_c)
+        (bp.sections_ind or av_i) == (sec_i or av_i) and (bp.sections_cmp or av_c) == (sec_c or av_c) and \
+        getattr(bp, "side", "derecho") == side and getattr(bp, "perfil", "") == perfil
     current = PR.Protocol(id="" if (bp is None or bp.builtin) else bp.id, name=name, vars=list(ss.pv), description=desc,
-                          replicates=reps, sections_ind=sec_i or [], sections_cmp=sec_c or [])
+                          replicates=reps, sections_ind=sec_i or [], sections_cmp=sec_c or [], side=side, perfil=perfil)
     h1, h2, h3 = st.columns(3)
     if h1.button("💾 Guardar como protocolo propio", disabled=not vs or (unchanged and bp.builtin is False),
                  width="stretch", help="Se guarda en datos/protocolos.json"):

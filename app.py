@@ -316,6 +316,16 @@ with tab_seg:
             else:
                 st.caption("CMD desactivado: las diferencias se muestran sin interpretar frente al error de medida.")
 
+            if "mapa" in av_c:
+                st.markdown("##### Mapa corporal de pliegues y perímetros")
+                map_ref = st.segmented_control("Comparar la última evaluación con", ["prev", "first"], default="prev",
+                                               format_func=lambda x: "la evaluación anterior" if x == "prev" else "la primera",
+                                               key=f"mapref_{ak}") or "prev"
+                st.markdown(RP.body_map_section(T, None, map_ref).replace("<h3>", "<h5>").replace("</h3>", "</h5>"),
+                            unsafe_allow_html=True)
+            else:
+                map_ref = "prev"
+
             st.markdown("##### Seguimiento por variable — cada panel con su propia escala")
             chosen = st.multiselect("Variables", [m.key for m in METRICS], default=DEFAULT_PANEL,
                                     format_func=lambda k: METRIC[k].label + (f" ({METRIC[k].unit})" if METRIC[k].unit else ""))
@@ -370,7 +380,8 @@ with tab_seg:
             lines_c = st.checkbox("Dejar líneas para escribir a mano", True, key=f"lines_cmp_{ak}")
             html = RP.comparative_report(T, opt, notes=notes, brand=brand, sections=sec_cmp or None,
                                          protocol_name=prot.name if T.evals[-1].protocol else "",
-                                         refs=ss.refs if ss.get("ref_on", True) else [], note_lines=lines_c)
+                                         refs=ss.refs if ss.get("ref_on", True) else [], note_lines=lines_c,
+                                         map_ref=map_ref)
             base = f"seguimiento_{store.athlete_key(names[ak]).replace(' ', '_')}_{T.evals[-1].date}"
             e1, e2, e3, e4 = st.columns(4)
             e1.download_button("📄 Informe HTML (interactivo)", html, f"{base}.html", "text/html", width="stretch")
@@ -466,6 +477,12 @@ with tab_ind:
                      delta_color="off")
 
     figs_i = {}
+    pf_html = RP.profile_section(ev, ev.protocol_obj())
+    if pf_html:
+        st.markdown(pf_html.replace("<h3>", "<h5>").replace("</h3>", "</h5>")
+                    .replace("<section>", "<div>").replace("</section>", "</div>"), unsafe_allow_html=True)
+    elif ev.age is None:
+        st.caption("Registra la fecha de nacimiento para ver el perfil por edad (niños y jóvenes o adulto mayor).")
     if K["ok"]:
         st.markdown("##### Fraccionamiento en 5 componentes (Kerr, 1988)")
         c1, c2 = st.columns([3, 2])

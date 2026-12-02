@@ -126,3 +126,21 @@ label.lab{display:inline-flex;align-items:center;gap:6px;font-size:14px}
 .no-flexgap .stack>*+*,.no-flexgap .card>*+*{margin-top:12px}
 .no-flexgap .brandrow>*+*{margin-left:14px}
 #appMark{color:var(--ink)}
+
+/* mapa corporal: tabla equivalente; en pantallas angostas, una tarjeta por sitio */
+.bmap{border-radius:10px;overflow:hidden}
+.bmt .bmt-u{display:none}
+@media (max-width:640px){
+  .bmt thead{display:none}
+  .bmt,.bmt tbody,.bmt tr,.bmt td{display:block;width:auto}
+  .bmt tr{border-bottom:1px solid var(--line);padding:8px 2px}
+  .bmt td{border:0;padding:2px 0;text-align:left!important;white-space:normal}
+  .bmt td.bmt-s{font-weight:600;font-size:15px}
+  .bmt td[data-l]{display:flex;justify-content:space-between;gap:12px}
+  .bmt td[data-l]::before{content:attr(data-l);color:var(--muted);font-size:12.5px;flex:none}
+  .bmt td[data-l]>*{text-align:right}
+  .bmt .bmt-u{display:inline}
+}
+
+/* perfil por edad: notas y referencias en varias líneas */
+.pft td{white-space:normal;vertical-align:top} .pft td.num{white-space:nowrap}

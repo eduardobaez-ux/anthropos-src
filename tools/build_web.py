@@ -73,6 +73,16 @@ def build():
     app = (SRC / "app.js").read_text(encoding="utf-8").replace("const APP_VERSION='1.0.0';", f"const APP_VERSION='{__version__}';")
     app = esbuild(app, "app.js")
 
+    # mapa corporal: figuras con fondo transparente + posiciones normalizadas (pfk/assets), validadas
+    from pfk import bodymap as BM
+    probs = [p for sx in ("M", "F") for sd in ("derecho", "izquierdo") for p in BM.validate(sx, sd)]
+    if probs:
+        raise SystemExit("Mapa corporal: marcas por revisar en pfk/assets/mapa_corporal.json:\n  " + "\n  ".join(probs))
+    bmap = {"pos": BM.load_positions(), "style": BM.STYLE,
+            "fig": {f"{sy}_{st}_{vw}": {"src": BM.figure_data_uri(sy, st, vw), "asp": BM.figure_aspect(sy, st, vw)}
+                    for sy in ("piel", "musculo") for st in ("hombre", "mujer") for vw in BM.VIEWS}}
+    bmap_js = "window.ANTHROPOS_MAP=" + json.dumps(bmap, ensure_ascii=False, separators=(",", ":")) + ";"
+
     icon = MARCA / "icono_512.png"
     fav = png_data(icon, 64)
     touch = png_data(icon, 180)
@@ -97,7 +107,7 @@ def build():
 """
         sw = ("<script>if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)){window.addEventListener('load',function(){"
               "navigator.serviceWorker.register('sw.js').catch(function(){});});}</script>") if hosted else ""
-        return (head + body + script(poly) + "".join(script(v) for v in vendor) + script(engine) + script(proto)
+        return (head + body + script(poly) + "".join(script(v) for v in vendor) + script(engine) + script(proto) + script(bmap_js)
                 + script(app) + sw + "\n</body></html>\n")
 
     (OUT / "anthropos.html").write_text(page(False), encoding="utf-8")

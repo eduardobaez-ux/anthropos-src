@@ -162,6 +162,43 @@ El error de cada medida bruta sale, en este orden, de:
 Para las variables derivadas se usa su error típico directo si el estudio lo tiene; si no, el error
 se **propaga por Monte Carlo** (cada medida se perturba con N(0, error) y se recalcula todo).
 
+### Mapa corporal de pliegues y perímetros
+
+En el informe comparativo (sección «Mapa corporal»), cada pliegue aparece como un punto en la vista
+anterior o posterior y cada perímetro como un arco (la cabeza no se incluye). Cada sitio muestra el valor
+anterior, el actual y el cambio con signo; debajo va una tabla equivalente (en el móvil, una tarjeta por
+sitio). Con el CMD95 activado y un umbral aplicable (estudio test-retest del evaluador, ETM manual o
+réplicas de estas evaluaciones), el estado es «Aumento que supera el CMD95», «Disminución que supera el
+CMD95» o «No supera el CMD95»; si el error solo viene de la tolerancia ISAK, «CMD95 no disponible».
+Con el CMD95 desactivado se muestran solo los valores y su diferencia. Los estados llevan símbolo y texto,
+además del color. El cálculo es `tracking.site_changes` (y `siteChanges` en la web): mapa, tabla y PDF
+usan las mismas filas.
+
+- Figuras: `pfk/assets/figuras/` con fondo transparente, recortadas de `imagenes/` con `tools/figuras.py`:
+  lámina de piel para los pliegues y lámina muscular para los perímetros (hombre/mujer × anterior/posterior).
+- Posiciones: `pfk/assets/mapa_corporal.json`, normalizadas (0–1) por figura, vista y lado de medición.
+  Se pueden ajustar a mano sin editar las imágenes; `tools/mapa_sitios.py --revisar` valida ubicación
+  (sobre la silueta, arcos de borde a borde) y lateralidad, y dibuja una lámina de control.
+- El lado de medición (derecho ISAK o izquierdo) se elige en el protocolo.
+
+### Perfiles por edad: niños y jóvenes, adulto mayor
+
+Protocolos integrados «Niños y jóvenes» y «Adulto mayor» (o perfil automático según la edad: 5–17 años
+y desde los 60). La sección «Perfil por edad» del informe individual muestra cada indicador con su
+interpretación (símbolo y texto), su cita y una alerta si la edad está fuera del rango de validación.
+
+- **Niños y jóvenes**: offset de madurez y edad estimada del PHV (Mirwald et al., 2002; Moore et al.,
+  2015), estado madurativo (pre-, circa- y post-PHV), índice córmico, % grasa de Slaughter (1988) y
+  cintura/estatura ≥ 0,5. Necesita fecha de nacimiento y talla sentado.
+- **Adulto mayor**: IMC con cortes del adulto mayor (MINSAL; Lipschitz), perímetro de pantorrilla
+  (AWGS 2019 < 34/33 cm; MNA < 31 cm), cintura (FID Sudamérica 90/80; OMS 102/88), cintura/estatura,
+  área muscular del brazo corregida (Heymsfield) y masa muscular esquelética de Lee con su índice
+  (cortes de Janssen, orientativos).
+- Los indicadores viven en `pfk/perfiles.py` (y en `web_src/engine.js`, con prueba de paridad): para
+  sumar una ecuación basta con agregar un `Indicador` con su cita, población, rango de edad y cortes.
+- Pendiente: curvas de crecimiento OMS (necesitan las tablas LMS oficiales) y ecuaciones de masa
+  muscular apendicular.
+
 ## Control de calidad al leer la PFK
 
 - Las filas se leen **por etiqueta**, no por número de fila. Así funcionan versiones de la PFK
@@ -191,6 +228,8 @@ pfk/io_pfk.py       lectura de PFK .xlsx y JSON
 pfk/model.py        evaluación y control de calidad
 pfk/tracking.py     seguimiento, ETM propagado y CMD95
 pfk/reliability.py  estudio test-retest: error típico de Hopkins, IC, sesgo, CCI
+pfk/bodymap.py      mapa corporal: sitios, posiciones, validación y dibujo SVG
+pfk/perfiles.py     perfiles por edad: indicadores con cita, población, rango y puntos de corte
 pfk/charts.py       gráficos Plotly y exportación
 pfk/report.py       informes HTML/PDF
 pfk/store.py        base local (datos/evaluaciones/*.json)

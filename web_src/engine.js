@@ -400,12 +400,13 @@ const ANTRO = (function () {
     Object.keys(VAR).forEach(k => {
       const g = temGroup(Ms.map(M => (M && M[k]) || []));
       let pct, src;
+      let ap = true;   // «aplicable»: umbral propio del evaluador o de estas evaluaciones
       if (rr[k] && isF(rr[k].pct) && rr[k].n >= MIN_N) { pct = rr[k].pct; src = rl + (rr[k].log ? ' (CV log)' : ''); }
       else if (userTem && isF(userTem[k])) { pct = userTem[k]; src = 'ETM manual (réplicas intrasesión)'; }
       else if (g && g.n >= 2 && isF(g.temPct)) { pct = g.temPct; src = `réplicas M1–M3 (${g.n} sesiones)`; }
-      else if (BASIC_DEFAULT[k]) { pct = BASIC_DEFAULT[k]; src = 'valor por defecto'; }
-      else { pct = TOL[tolLevel || 'n2'][VAR[k].tol]; src = 'tolerancia ISAK'; }
-      out[k] = { pct, src, tol: TOL[tolLevel || 'n2'][VAR[k].tol], n: g ? g.n : 0 };
+      else if (BASIC_DEFAULT[k]) { pct = BASIC_DEFAULT[k]; src = 'valor por defecto'; ap = false; }
+      else { pct = TOL[tolLevel || 'n2'][VAR[k].tol]; src = 'tolerancia ISAK'; ap = false; }
+      out[k] = { pct, src, aplicable: ap, tol: TOL[tolLevel || 'n2'][VAR[k].tol], n: g ? g.n : 0 };
     });
     return out;
   }
@@ -425,7 +426,109 @@ const ANTRO = (function () {
     return { values, mdc, mdcSrc, tem: tt, cmdOn, relLabel: (opt.rel && opt.rel.label) || '' };
   }
 
-  return { METRICS, outcomes, propagate, temTable, tracking, typicalError, analyzeStudy, chi2q, MIN_N, GOOD_N, validate, Z95, GROUPS, VAR, TOL, finalValue, replicate, temGroup, ageOf, bsa, kerr, somatotype, somaFrom, classify, sdd, sad, phantom, twoComp, EQS, leeSMM, fourComp, indices, siri, brozek, isF, KERR_NEEDS, SOMA_NEEDS };
+  // ---------- mapa corporal: valor anterior, actual y cambio de cada pliegue y perímetro ----------
+  // (misma regla que tracking.site_changes en Python: el mapa, la tabla y el PDF usan estas filas)
+  const SITES = { tri: ['pliegue', 'posterior', 'lateral'], sub: ['pliegue', 'posterior', 'lateral'], bic: ['pliegue', 'anterior', 'lateral'],
+    cres: ['pliegue', 'anterior', 'lateral'], supra: ['pliegue', 'anterior', 'lateral'], abd: ['pliegue', 'anterior', 'lateral'],
+    mus_p: ['pliegue', 'anterior', 'lateral'], pan_p: ['pliegue', 'anterior', 'lateral'], cue: ['perimetro', 'anterior', 'centro'],
+    brel: ['perimetro', 'anterior', 'lateral'], bflex: ['perimetro', 'anterior', 'lateral'], ant: ['perimetro', 'anterior', 'lateral'],
+    mun: ['perimetro', 'anterior', 'lateral'], tor: ['perimetro', 'anterior', 'centro'], cin: ['perimetro', 'anterior', 'centro'],
+    cad: ['perimetro', 'posterior', 'centro'], mmax: ['perimetro', 'posterior', 'lateral'], mmed: ['perimetro', 'anterior', 'lateral'],
+    pan: ['perimetro', 'posterior', 'lateral'], tob: ['perimetro', 'anterior', 'lateral'] };
+  const SITE_TEXT = { aumento: 'Aumento que supera el CMD95', disminucion: 'Disminución que supera el CMD95', no_supera: 'No supera el CMD95', no_disponible: 'CMD95 no disponible' };
+  const SITE_SHORT = { aumento: 'supera el CMD95', disminucion: 'supera el CMD95', no_supera: 'no supera el CMD95', no_disponible: 'CMD95 no disponible' };
+  // evals: [{V, date}] cronológicas; tem: temTable; ref 'prev' | 'first'
+  function siteChanges(evals, tem, cmdOn, keys, ref, side) {
+    const out = [];
+    (keys || Object.keys(SITES)).filter(k => SITES[k]).forEach(k => {
+      const s = evals.filter(e => isF(e.V[k]));
+      if (s.length < 2) return;
+      const B = s[s.length - 1], A0 = ref === 'first' ? s[0] : s[s.length - 2], a = A0.V[k], b = B.V[k], d = b - a;
+      let cmd = null, estado = null;
+      if (cmdOn !== false) {
+        const t = tem[k];
+        if (t && t.aplicable) { cmd = Z95 * Math.SQRT2 * t.pct / 100 * (a + b) / 2; estado = Math.abs(d) > cmd ? (d > 0 ? 'aumento' : 'disminucion') : 'no_supera'; }
+        else estado = 'no_disponible';
+      }
+      const [tipo, vista, lado] = SITES[k];
+      out.push({ key: k, nombre: VAR[k].name, tipo, unidad: VAR[k].unit, dec: 1, vista: vista + ' · ' + (lado === 'centro' ? 'línea media' : 'lado ' + (side || 'derecho')),
+        anterior: a, actual: b, fechaAnterior: A0.date, fechaActual: B.date, delta: d, cmd95: cmd, fuenteCmd: cmd != null ? tem[k].src : '',
+        estado, texto: SITE_TEXT[estado] || '', corto: SITE_SHORT[estado] || '' });
+    });
+    return out;
+  }
+
+  // ---------- perfiles por edad: niños y jóvenes, adulto mayor (port de pfk/perfiles.py) ----------
+  const mirwald = (V, sx, a) => { const H = V.talla, W = V.peso, SH = V.sentado, LL = H - SH;
+    return sx === 'M' ? -9.236 + 0.0002708 * LL * SH - 0.001663 * a * LL + 0.007216 * a * SH + 0.02292 * (W / H * 100)
+      : -9.376 + 0.0001882 * LL * SH + 0.0022 * a * LL + 0.005841 * a * SH - 0.002658 * a * W + 0.07693 * (W / H * 100); };
+  const moore = (V, sx, a) => sx === 'M' ? -8.128741 + 0.0070346 * (a * V.sentado) : -7.709133 + 0.0042232 * (a * V.talla);
+  const madurez = mo => mo == null ? null : mo < -1 ? ['antes del PHV (pre-PHV)', 'info'] : mo <= 1 ? ['alrededor del PHV (circa-PHV)', 'alerta'] : ['después del PHV (post-PHV)', 'info'];
+  const fc = v => v.toFixed(2).replace('.', ',');
+  const ictCat = v => v >= 0.5 ? ['≥ 0,5: riesgo cardiometabólico aumentado', 'riesgo'] : ['< 0,5', 'ok'];
+  const imcF = V => V.peso / Math.pow(V.talla / 100, 2);
+  const leeF = (V, sx, a) => { const L = leeSMM(V, sx, a, ''); return L.ok ? L.smm : null; };
+  const LEE_N = ['peso', 'talla', 'brel', 'tri', 'mmed', 'mus_p', 'pan', 'pan_p'];
+  const IND = (id, nombre, grupo, unidad, dec, needs, fn, cita, o) => Object.assign({ id, nombre, grupo, unidad, dec, needs, fn, cita, poblacion: '', sexo: 'MF', needsAge: false, edad: null, interpreta: null, nota: '' }, o || {});
+  const PERFILES = {
+    ninos: { id: 'ninos', nombre: 'Niños y jóvenes', edad: [5, 18],
+      descripcion: 'Maduración somática (offset de madurez y edad del PHV), adiposidad con ecuaciones pediátricas y riesgo cardiometabólico. Necesita fecha de nacimiento y talla sentado.',
+      indicadores: [
+        IND('mo_moore', 'Offset de madurez (Moore et al., 2015)', 'Maduración', 'años', 2, [], moore, 'Moore et al., 2015', { poblacion: 'Niños y niñas canadienses; validación longitudinal.', needsAge: true, edad: [8, 16], interpreta: v => madurez(v),
+          nota: 'Años respecto del pico de velocidad de crecimiento (PHV). Error ≈ ±1 año; más precisa cerca del PHV. Niños: edad × talla sentado; niñas: edad × estatura.' }),
+        IND('aphv_moore', 'Edad estimada del PHV (Moore)', 'Maduración', 'años', 1, [], (V, sx, a) => a - moore(V, sx, a), 'Moore et al., 2015', { needsAge: true, edad: [8, 16], nota: 'Edad cronológica − offset de madurez.' }),
+        IND('mo_mirwald', 'Offset de madurez (Mirwald et al., 2002)', 'Maduración', 'años', 2, ['peso', 'talla', 'sentado'], mirwald, 'Mirwald et al., 2002', { poblacion: 'Estudio longitudinal de Saskatchewan y Leuven.', needsAge: true, edad: [8, 16], interpreta: v => madurez(v),
+          nota: 'Error estándar ≈ 0,6 años; sobrestima el offset en quienes maduran temprano y lo subestima en quienes maduran tarde.' }),
+        IND('aphv_mirwald', 'Edad estimada del PHV (Mirwald)', 'Maduración', 'años', 1, ['peso', 'talla', 'sentado'], (V, sx, a) => a - mirwald(V, sx, a), 'Mirwald et al., 2002', { needsAge: true, edad: [8, 16], nota: 'Edad cronológica − offset de madurez.' }),
+        IND('cor', 'Índice córmico', 'Proporción', '%', 1, ['talla', 'sentado'], V => V.sentado / V.talla * 100, 'Índice clásico', { nota: 'Talla sentado / estatura × 100. Disminuye durante el estirón (las piernas crecen antes).' }),
+        IND('slau', '% grasa (Slaughter et al., 1988; tríceps + pantorrilla)', 'Adiposidad', '%', 1, ['tri', 'pan_p'], (V, sx) => { const t = V.tri + V.pan_p; return sx === 'M' ? 0.735 * t + 1.0 : 0.610 * t + 5.1; }, 'Slaughter et al., 1988', { poblacion: 'Niños y adolescentes de 8 a 18 años.', edad: [8, 18], nota: 'Niños: 0,735 · Σ + 1,0; niñas: 0,610 · Σ + 5,1.' }),
+        IND('ict', 'Índice cintura/estatura', 'Riesgo cardiometabólico', '', 3, ['cin', 'talla'], V => V.cin / V.talla, 'McCarthy y Ashwell, 2006', { poblacion: 'Niños y adolescentes.', interpreta: ictCat, nota: 'Punto de corte 0,5 («mantén tu cintura en menos de la mitad de tu estatura»).' })] },
+    adulto_mayor: { id: 'adulto_mayor', nombre: 'Adulto mayor', edad: [60, 200],
+      descripcion: 'Estado nutricional, tamizaje de sarcopenia y riesgo cardiometabólico con medidas de terreno.',
+      indicadores: [
+        IND('imc', 'IMC del adulto mayor', 'Estado nutricional', 'kg·m⁻²', 1, ['peso', 'talla'], imcF, 'MINSAL Chile; Lipschitz, 1994', { poblacion: 'Personas de 60 años o más.', edad: [60, 200],
+          interpreta: v => v < 23 ? ['bajo peso (< 23)', 'riesgo'] : v < 28 ? ['normal (23–27,9)', 'ok'] : v < 32 ? ['sobrepeso (28–31,9)', 'alerta'] : ['obesidad (≥ 32)', 'riesgo'],
+          nota: 'Cortes para el adulto mayor (no los del adulto). Lipschitz (1994) usa < 22, 22–27, > 27.' }),
+        IND('pan', 'Perímetro de pantorrilla', 'Tamizaje de sarcopenia', 'cm', 1, ['pan'], V => V.pan, 'AWGS 2019 (Chen et al., 2020); MNA (Guigoz et al., 1996)', { poblacion: 'Adultos mayores.',
+          interpreta: (v, sx) => { if (v < 31) return ['< 31 cm: riesgo nutricional (MNA) y posible sarcopenia', 'riesgo']; const l = sx === 'M' ? 34 : 33; return v < l ? [`< ${l} cm: posible sarcopenia (AWGS 2019)`, 'alerta'] : [`≥ ${l} cm`, 'ok']; },
+          nota: 'Herramienta de búsqueda de casos: un valor bajo indica evaluar fuerza y masa muscular, no diagnostica sarcopenia por sí solo.' }),
+        IND('cin', 'Perímetro de cintura', 'Riesgo cardiometabólico', 'cm', 1, ['cin'], V => V.cin, 'FID, 2006; OMS, 2008', { poblacion: 'Adultos; cortes FID para Sudamérica y Centroamérica.',
+          interpreta: (v, sx) => { const idf = sx === 'M' ? 90 : 80, who = sx === 'M' ? 102 : 88; return v >= who ? [`≥ ${who} cm: riesgo sustancialmente aumentado (OMS)`, 'riesgo'] : v >= idf ? [`≥ ${idf} cm: obesidad abdominal (FID, Sudamérica)`, 'alerta'] : [`< ${idf} cm`, 'ok']; } }),
+        IND('ict', 'Índice cintura/estatura', 'Riesgo cardiometabólico', '', 3, ['cin', 'talla'], V => V.cin / V.talla, 'Ashwell et al., 2012', { interpreta: ictCat }),
+        IND('amb_c', 'Área muscular del brazo corregida', 'Masa muscular', 'cm²', 1, ['brel', 'tri'], (V, sx) => Math.pow(V.brel - Math.PI * V.tri / 10, 2) / (4 * Math.PI) - (sx === 'M' ? 10 : 6.5), 'Heymsfield et al., 1982',
+          { poblacion: 'Adultos; resta el área ósea (hombres 10 cm², mujeres 6,5 cm²).', nota: 'Interpretar con percentiles de referencia de la población o frente a la evaluación anterior.' }),
+        IND('lee', 'Masa muscular esquelética (Lee et al., 2000)', 'Masa muscular', 'kg', 1, LEE_N, leeF, 'Lee et al., 2000', { poblacion: 'Adultos de 20 a 81 años, no obesos.', needsAge: true, edad: [20, 81],
+          nota: 'Antropométrica: perímetros de brazo, muslo y pantorrilla corregidos por sus pliegues.' }),
+        IND('smi', 'Índice de masa muscular esquelética (Lee / estatura²)', 'Masa muscular', 'kg·m⁻²', 2, LEE_N, (V, sx, a) => { const m = leeF(V, sx, a); return m != null ? m / Math.pow(V.talla / 100, 2) : null; }, 'Janssen et al., 2004 (cortes)',
+          { poblacion: 'Cortes derivados con bioimpedancia.', needsAge: true, edad: [60, 81],
+            interpreta: (v, sx) => { const sev = sx === 'M' ? 8.50 : 5.75, mod = sx === 'M' ? 10.75 : 6.75; return v <= sev ? [`≤ ${fc(sev)}: compatible con sarcopenia severa`, 'riesgo'] : v <= mod ? [`≤ ${fc(mod)}: compatible con sarcopenia moderada`, 'alerta'] : [`> ${fc(mod)}`, 'ok']; },
+            nota: 'Los cortes de Janssen se obtuvieron con masa muscular por bioimpedancia: aplicados a la estimación antropométrica de Lee son orientativos.' })] }
+  };
+  function perfilPorEdad(edad) { if (!isF(edad)) return null; for (const k in PERFILES) { const p = PERFILES[k]; if (p.edad[0] <= edad && edad < p.edad[1]) return p; } return null; }
+  function evaluarPerfil(p, V, sexo, edad) {
+    const out = [];
+    p.indicadores.forEach(ind => {
+      if (sexo && ind.sexo.indexOf(sexo) < 0) return;
+      const needs = ind.needs.concat(/_moore$/.test(ind.id) ? (sexo === 'M' ? ['sentado'] : ['talla']) : []);
+      const miss = needs.filter((k, i) => needs.indexOf(k) === i && !isF(V[k]));
+      if (ind.needsAge && !isF(edad)) miss.push('edad');
+      if (!sexo) miss.push('sexo');
+      const row = { id: ind.id, nombre: ind.nombre, grupo: ind.grupo, unidad: ind.unidad, dec: ind.dec, cita: ind.cita, poblacion: ind.poblacion, nota: ind.nota, valor: null, categoria: '', nivel: '', alertas: [], faltan: miss };
+      if (!miss.length) {
+        let v = null; try { v = ind.fn(V, sexo, edad); } catch (e) { v = null; }
+        if (v != null && isF(v)) {
+          row.valor = v;
+          if (ind.interpreta) { const c = ind.interpreta(v, sexo, edad); if (c) { row.categoria = c[0]; row.nivel = c[1]; } }
+          if (ind.edad && isF(edad) && !(ind.edad[0] <= edad && edad <= ind.edad[1])) row.alertas.push(`Edad fuera del rango de validación (${ind.edad[0]}–${ind.edad[1]} años).`);
+          if ((ind.id === 'lee' || ind.id === 'smi') && isF(V.peso) && imcF(V) >= 30) row.alertas.push('Lee et al. se validó en adultos no obesos (IMC < 30).');
+        }
+      }
+      out.push(row);
+    });
+    return out;
+  }
+
+  return { PERFILES, perfilPorEdad, evaluarPerfil, SITES, siteChanges, METRICS, outcomes, propagate, temTable, tracking, typicalError, analyzeStudy, chi2q, MIN_N, GOOD_N, validate, Z95, GROUPS, VAR, TOL, finalValue, replicate, temGroup, ageOf, bsa, kerr, somatotype, somaFrom, classify, sdd, sad, phantom, twoComp, EQS, leeSMM, fourComp, indices, siri, brozek, isF, KERR_NEEDS, SOMA_NEEDS };
 })();
 
 

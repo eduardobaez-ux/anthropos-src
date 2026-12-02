@@ -232,8 +232,28 @@ function compute(){
   const K=A.kerr(V,sexo,edad,{ajustar:$('oAdj').checked}), S=A.somatotype(V), P=A.phantom(V);
   const T=A.twoComp(V,{sexo,edad,pop,sup,conv:$('oConv').value}), L=A.leeSMM(V,sexo,edad,$('iEtnia').value), F=A.fourComp(V,sexo,sup), I=A.indices(V,K,S);
   let PV=null; if(PREV&&PREV.V){ PV={label:PREV.label,K:A.kerr(PREV.V,PREV.sexo||sexo,PREV.edad,{ajustar:$('oAdj').checked}),S:A.somatotype(PREV.V),P:A.phantom(PREV.V)}; }
-  R={V,sexo,edad,pop,K,S,P,T,L,F,I,PV}; renderQC(); render();
+  R={V,sexo,edad,pop,K,S,P,T,L,F,I,PV}; R.PF=perfilDe(V,sexo,edad); renderQC(); render(); renderPerfil();
 }
+// ---------- perfil por edad (niños y jóvenes / adulto mayor) ----------
+// el del protocolo elegido o, si el protocolo no lo fija, el que corresponde a la edad
+function perfilDe(V,sexo,edad){ const p=(PROT&&PROT.perfil&&A.PERFILES[PROT.perfil])||A.perfilPorEdad(edad); if(!p) return null;
+  const rows=A.evaluarPerfil(p,V,sexo,edad); return rows.some(r=>r.valor!=null)? {p,rows} : null; }
+const PF_STYLE={ok:['#0a7f0a','✓'],alerta:['#b4541f','!'],riesgo:['#c2410c','▲'],info:['#1c5cab','•'],'':['#52514e','']};
+function matBar(mo){ const lo=-4, hi=4, w=640, x=v=>20+(Math.min(Math.max(v,lo),hi)-lo)/(hi-lo)*(w-40);
+  const z=[[-4,-1,'#e8eef7','pre-PHV'],[-1,1,'#fbeadf','circa-PHV'],[1,4,'#e3f1e3','post-PHV']].map(([a,b,c,t])=>`<rect x="${x(a).toFixed(1)}" y="18" width="${(x(b)-x(a)).toFixed(1)}" height="18" fill="${c}"/><text x="${((x(a)+x(b))/2).toFixed(1)}" y="31" text-anchor="middle" font-size="11" fill="#3d4a5a">${t}</text>`).join('');
+  let tk=''; for(let v=-4;v<=4;v++) tk+=`<text x="${x(v).toFixed(1)}" y="52" text-anchor="middle" font-size="10" fill="#52514e">${v===0?'0':(v>0?'+':'−')+Math.abs(v)}</text>`;
+  return `<svg viewBox="0 0 ${w} 58" style="width:100%;max-width:${w}px;overflow:visible;background:#fff;border-radius:8px" role="img" aria-label="Offset de madurez" font-family="IBM Plex Sans, Arial, sans-serif">${z}${tk}<path d="M${x(mo).toFixed(1)},16 l-6,-9 h12 z" fill="#15202e"/><text x="${x(mo).toFixed(1)}" y="6" text-anchor="middle" font-size="11" font-weight="700" fill="#15202e">${sg(mo,2)} años</text></svg><p class="note">Años respecto del pico de velocidad de crecimiento en estatura (PHV): negativo = antes, positivo = después.</p>`; }
+function pfTableHTML(rows,cls){ const n=cls==='n'?'n':'num'; let g=null, h=`<thead><tr><th>Indicador</th><th class="${n}">Valor</th><th>Interpretación</th><th>Referencia</th></tr></thead><tbody>`;
+  rows.forEach(r=>{ if(r.grupo!==g){ g=r.grupo; h+=`<tr class="grp"><td colspan="4">${esc(g)}</td></tr>`; }
+    if(r.valor==null){ h+=`<tr><td>${esc(r.nombre)}</td><td class="${n}">–</td><td colspan="2" class="note">No calculado: falta ${esc(r.faltan.map(k=>k==='edad'||k==='sexo'?k:kname(k)).join(', '))}.</td></tr>`; return; }
+    const [c,sy]=PF_STYLE[r.nivel]||PF_STYLE[''];
+    h+=`<tr><td>${esc(r.nombre)}${r.nota?`<br><span class="note" style="font-size:11.5px">${esc(r.nota)}</span>`:''}</td><td class="${n}"><b>${fmt(r.valor,r.dec)}</b> ${esc(r.unidad)}</td><td>${r.categoria?`<b style="color:${c}">${sy}</b> ${esc(r.categoria)}`:''}${r.alertas.map(a=>`<br><span class="chip warn">${esc(a)}</span>`).join('')}</td><td style="font-size:11.5px">${esc(r.cita)}</td></tr>`; });
+  return h+'</tbody>'; }
+function renderPerfil(){ const box=$('secPerfil'), F=R&&R.PF, on=F&&secInd().indexOf('perfil')>=0; box.hidden=!on; if(!on) return;
+  $('pfTitle').textContent='Perfil por edad: '+F.p.nombre; $('pfDesc').textContent=F.p.descripcion;
+  const mo=F.rows.find(r=>(r.id==='mo_moore'||r.id==='mo_mirwald')&&r.valor!=null);
+  $('pfMat').innerHTML=mo? `<h3>Maduración somática · ${esc(mo.nombre)}</h3>`+matBar(mo.valor) : '';
+  $('pfTable').innerHTML=pfTableHTML(F.rows); }
 ['oAdj','oConv','oSup','oShowNa','rEq'].forEach(id=>$(id).addEventListener('change',compute));
 const kname=k=>A.VAR[k]? A.VAR[k].name.toLowerCase() : k;
 const missTxt=m=>'Faltan: '+m.map(kname).join(', ')+'.';
@@ -651,7 +671,7 @@ function snapshots(){
   EXPORT_SCALE=0; if(prev==null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme',prev); readColors(); draw();
   return out;
 }
-const REPORT_CSS=`.rp{width:794px;height:1123px;background:#fff;color:#15202E;font-family:'IBM Plex Sans',Arial,sans-serif;font-size:12px;line-height:1.4;padding:36px 46px 60px;box-sizing:border-box;position:relative;overflow:hidden;display:flex;flex-direction:column;gap:10px}
+const REPORT_CSS=`.rp table.pft{table-layout:fixed}.rp .pft td{white-space:normal;vertical-align:top}.rp .pft td.n{white-space:nowrap}.rp .pft th:nth-child(1){width:42%}.rp .pft th:nth-child(2){width:15%}.rp .pft th:nth-child(4){width:18%}.rp{width:794px;height:1123px;background:#fff;color:#15202E;font-family:'IBM Plex Sans',Arial,sans-serif;font-size:12px;line-height:1.4;padding:36px 46px 60px;box-sizing:border-box;position:relative;overflow:hidden;display:flex;flex-direction:column;gap:10px}
 .rp *{box-sizing:border-box}.rp h1{font-family:'Source Serif 4',Georgia,serif;font-size:25px;line-height:1.15;margin:0;color:#13233F}.rp h2{font-family:'Source Serif 4',Georgia,serif;font-size:16px;margin:0;color:#13233F}
 .rp .top{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #13233F;padding-bottom:8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#556273}.rp .top b{color:#13233F}.rp .top .br{display:flex;align-items:center;gap:12px}.rp .top img{height:38px;width:auto;max-width:170px;display:block}
 .rp .info{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 14px;background:#F1F4F7;border-radius:8px;padding:10px 12px}.rp .info div{display:flex;flex-direction:column}.rp .info span{font-size:9.5px;text-transform:uppercase;letter-spacing:.06em;color:#556273}.rp .info b{font-size:12px;font-weight:600}
@@ -675,7 +695,7 @@ const EQREF={'Durnin y Womersley, 1974':'Durnin JVGA, Womersley J. Br J Nutr. 19
   'Sloan, 1967':'Sloan AW. J Appl Physiol. 1967;23(3):311‑315','Sloan et al., 1962':'Sloan AW, Burt JJ, Blyth CS. J Appl Physiol. 1962;17:967‑970','Jackson et al., 1980':'Jackson AS, Pollock ML, Ward A. Med Sci Sports Exerc. 1980;12(3):175‑182','Yuhasz, 1974':'Yuhasz MS. Physical fitness manual. University of Western Ontario; 1974',
   'Carter, 1982':'Carter JEL, ed. Physical structure of Olympic athletes. Part I. Karger; 1982','Faulkner, 1968':'Faulkner JA. En: Falls HB, ed. Exercise physiology. Academic Press; 1968:415‑446','Evans et al., 2005':'Evans EM, Rowe DA, Misic MM, et al. Med Sci Sports Exerc. 2005;37(11):2006‑2011','Slaughter et al., 1988':'Slaughter MH, Lohman TG, Boileau RA, et al. Hum Biol. 1988;60(5):709‑723'};
 function buildReport(){
-  if(!R||!(R.K.ok||R.S.ok||R.P.ok)) return null;
+  if(!R||!(R.K.ok||R.S.ok||R.P.ok||R.PF)) return null;
   const SEC=secInd(), S=snapshots(), C2=S.C, V=R.V, K=SEC.indexOf('kerr')>=0? R.K : {ok:false,missing:null}, SO=R.S, info=getInfo();
   const name=info.iNombre||'—', fecha=info.iFecha? info.iFecha.split('-').reverse().join('-') : '—';
   const sexo=info.iSexo==='M'?'Masculino':info.iSexo==='F'?'Femenino':'—', edad=num(info.iEdad);
@@ -746,7 +766,9 @@ function buildReport(){
     <p class="note"><b>Cómo citar esta herramienta:</b> ${esc(HOWTOCITE)}</p>
     <p class="note">Referencias: ${REFS.concat(eqCites).map(esc).join(' · ')}.</p>
     ${foot()}</section>`;
-  const pages=[p1]; if(SEC.indexOf('ecuaciones')>=0||SEC.indexOf('otros')>=0) pages.push(p2); if(SEC.indexOf('soma')>=0&&SO.ok) pages.push(p3);
+  const PF=SEC.indexOf('perfil')>=0? R.PF : null, mo=PF&&PF.rows.find(r=>(r.id==='mo_moore'||r.id==='mo_mirwald')&&r.valor!=null);
+  const pPF=PF? `<section class="rp">${head}<h2>Perfil por edad: ${esc(PF.p.nombre)}</h2><p class="note">${esc(PF.p.descripcion)}</p>${mo?`<h3>Maduración somática · ${esc(mo.nombre)}</h3>`+matBar(mo.valor):''}<table class="pft">${pfTableHTML(PF.rows,'n')}</table><p class="note">Los puntos de corte orientan el tamizaje; no reemplazan la evaluación clínica. Si la edad está fuera del rango de validación de una ecuación, el valor se informa con una alerta.</p>${foot()}</section>` : '';
+  const pages=[p1]; if(pPF) pages.push(pPF); if(SEC.indexOf('ecuaciones')>=0||SEC.indexOf('otros')>=0) pages.push(p2); if(SEC.indexOf('soma')>=0&&SO.ok) pages.push(p3);
   if(SEC.indexOf('phantom')>=0&&R.P.ok) pages.push(p4); if(SEC.indexOf('medidas')>=0) pages.push(p5); pages.push(p6);
   return `<style>${REPORT_CSS}</style>`+pages.map((p,i)=>p.replace('\u0000FOOT\u0000',rFoot(FOOTT,i+1,pages.length))).join('');
 }
@@ -902,7 +924,7 @@ function loadProts(){ if(store.ok) try{ UPROT=JSON.parse(localStorage.getItem(PK
   setProt(protById(cur)||PROTO.BUILTIN[0],true); }
 function saveProts(){ if(store.ok) try{ localStorage.setItem(PKEY,JSON.stringify(UPROT)); }catch(e){} }
 function setProt(p,silent){
-  PROT=JSON.parse(JSON.stringify(p)); PROT.sectionsInd=PROT.sectionsInd||[]; PROT.sectionsCmp=PROT.sectionsCmp||[]; PROT.reps=PROT.reps||2; PDIRTY=false;
+  PROT=JSON.parse(JSON.stringify(p)); PROT.sectionsInd=PROT.sectionsInd||[]; PROT.sectionsCmp=PROT.sectionsCmp||[]; PROT.reps=PROT.reps||2; PROT.side=PROT.side||'derecho'; PROT.perfil=PROT.perfil||''; PDIRTY=false;
   $('iProt').value=p.id; if(store.ok) try{ localStorage.setItem(PCUR,p.id); }catch(e){}
   renderProt(); applyMeasureFilter(); if(!silent) compute(); }
 // al cargar una evaluación: su protocolo, o el integrado más pequeño que cubre lo medido
@@ -913,7 +935,7 @@ function renderProt(){
   if(!PROT) return;
   const vs=PROT.vars, sex=sexNow();
   $('pSel').innerHTML=protList().map(p=>`<option value="${esc(p.id)}">${esc(p.name)}${p.builtin?'':' · propio'}</option>`).join('');
-  $('pSel').value=PROT.id; $('pReps').value=String(PROT.reps);
+  $('pSel').value=PROT.id; $('pReps').value=String(PROT.reps); $('pSide').value=PROT.side||'derecho'; $('pPerfil').value=PROT.perfil||'';
   $('pDel').hidden=!!(protById(PROT.id)||{}).builtin||!protById(PROT.id);
   $('pTime').textContent=`${vs.length} variables · ~${Math.round(PROTO.minutes(vs,PROT.reps))} min`;
   $('pDesc').innerHTML=esc(PROT.description||'')+(PDIRTY?' <b style="color:var(--warn)">· modificado (guárdalo como protocolo propio para reutilizarlo)</b>':'');
@@ -933,6 +955,8 @@ function renderProt(){
 function touchProt(){ PDIRTY=true; renderProt(); applyMeasureFilter(); schedule(); }
 $('pSel').addEventListener('change',()=>{ const p=protById($('pSel').value); if(p) setProt(p); });
 $('pReps').addEventListener('change',()=>{ PROT.reps=+$('pReps').value; renderProt(); });
+$('pSide').addEventListener('change',()=>{ PROT.side=$('pSide').value; PDIRTY=true; renderProt(); renderCompare(); });
+$('pPerfil').addEventListener('change',()=>{ PROT.perfil=$('pPerfil').value; PDIRTY=true; renderProt(); compute(); });
 $('secProt').addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b) return;
   if(b.dataset.pv){ const k=b.dataset.pv, i=PROT.vars.indexOf(k); if(i>=0) PROT.vars.splice(i,1); else PROT.vars.push(k); PROT.vars=ALLV.filter(x=>PROT.vars.indexOf(x)>=0); touchProt(); }
@@ -1131,6 +1155,53 @@ function cmpGuessEv(E){ const ns=[...new Set(E.map(e=>(e.r.info&&e.r.info.iEval|
 $('cmpEv').addEventListener('change',()=>{ CMP_EVSET=true; const ev=evById($('cmpEv').value); $('cmpCmd').checked=!ev||ev.cmd!==false; renderCompare(); });
 $('cmpCmd').addEventListener('change',()=>{ CMP_EVSET=true; renderCompare(); });
 
+// ---------- mapa corporal de pliegues y perímetros (figura + capa SVG; posiciones en pfk/assets/mapa_corporal.json) ----------
+const BM={W:1000,H:520,FIG_H:490,TOP:15,COL:250,LINE:14.5};
+BM.SLOT=(BM.W-2*BM.COL)/2; BM.BLOCK=3*BM.LINE+6;
+const BM_STYLE={aumento:['#c2410c','▲'],disminucion:['#1c5cab','▼'],no_supera:['#6b6a65','='],no_disponible:['#6b6a65','○'],none:['#15202e','•']};
+const bmSet=sex=>sex==='F'?'mujer':'hombre';
+const bmFmt=(v,d,sign)=>{ if(v==null||!isF(v)) return '–'; if(Math.abs(v)<0.5*Math.pow(10,-d)){ v=0; sign=false; } return ((sign&&v>0?'+':'')+v.toFixed(d)).replace('.',',').replace('-','−'); };
+// pliegues sobre la lámina de piel; perímetros sobre la lámina muscular
+const bmStyle=tipo=>((window.ANTHROPOS_MAP||{}).style||{})[tipo]||(tipo==='pliegue'?'piel':'musculo');
+function bmMarks(sex,side,tipo){ const P=(window.ANTHROPOS_MAP||{}).pos||{}, s=(P[bmStyle(tipo)]||{})[bmSet(sex)]||{}, sd=side==='izquierdo'?'izquierdo':'derecho', out={anterior:{},posterior:{}};
+  ['anterior','posterior'].forEach(v=>{ const m=(s[v]||{})[sd]||{}; Object.keys(m).forEach(k=>{ if(A.SITES[k]&&A.SITES[k][0]===tipo) out[v][k]=m[k]; }); }); return out; }
+function bmSpread(items,lo,hi){ items.sort((a,b)=>a[0]-b[0]); const B=BM.BLOCK; let prev=lo-B; const ys=items.map(([want])=>{ const y=Math.max(want-B/2,prev+B); prev=y; return y; });
+  const over=ys.length? ys[ys.length-1]+B-hi : 0;
+  if(over>0){ for(let i=0;i<ys.length;i++) ys[i]-=over; for(let i=ys.length-2;i>=0;i--) ys[i]=Math.min(ys[i],ys[i+1]-B);
+    if(ys[0]<lo){ const st=(hi-lo-B)/Math.max(1,ys.length-1); for(let i=0;i<ys.length;i++) ys[i]=lo+i*st; } }
+  return items.map((it,i)=>[ys[i],it[1]]); }
+function bmMap(rows,sex,side,cmdOn,title){
+  const MAP=window.ANTHROPOS_MAP; if(!MAP||!rows.length) return ''; const tipo=rows[0].tipo, sty=bmStyle(tipo), set=bmSet(sex), marks=bmMarks(sex,side,tipo), order=side==='izquierdo'?['posterior','anterior']:['anterior','posterior'];
+  const slots={}, imgs=[], shapes=[], labels={0:[],1:[]}, W=BM.W, H=BM.H;
+  order.forEach((v,i)=>{ const f=MAP.fig[sty+'_'+set+'_'+v], fw=BM.FIG_H*f.asp, x0=BM.COL+i*BM.SLOT+(BM.SLOT-fw)/2; slots[v]=[x0,BM.TOP,fw,BM.FIG_H,i];
+    imgs.push(`<img src="${f.src}" alt="Vista ${v}" style="position:absolute;left:${(x0/W*100).toFixed(3)}%;top:${(BM.TOP/H*100).toFixed(3)}%;width:${(fw/W*100).toFixed(3)}%;height:${(BM.FIG_H/H*100).toFixed(3)}%">`); });
+  rows.forEach(r=>{ const [tipo,view]=A.SITES[r.key], m=marks[view][r.key]; if(!m) return; const [x0,y0,fw,fh,col]=slots[view];
+    const [color,sym]=BM_STYLE[cmdOn&&r.estado?r.estado:'none'], px=x=>x0+x*fw, py=y=>y0+y*fh; let ax, ay;
+    if(m.x!=null){ ax=px(m.x); ay=py(m.y); shapes.push(`<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="6.5" fill="${color}" stroke="#fff" stroke-width="2.2"/>`); }
+    else { const x1=px(m.x1), x2=px(m.x2), y=py(m.y), c=(m.c!=null?m.c:0.012)*fh, d=`M${x1.toFixed(1)},${y.toFixed(1)} Q${((x1+x2)/2).toFixed(1)},${(y+2*c).toFixed(1)} ${x2.toFixed(1)},${y.toFixed(1)}`;
+      shapes.push(`<path d="${d}" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${color}" stroke-width="3.6" stroke-linecap="round"${cmdOn&&r.estado==='no_disponible'?' stroke-dasharray="5 4"':''}/>`);
+      ax=col===0?x1:x2; ay=y; }
+    labels[col].push([ay,Object.assign({},r,{ax,ay,color,sym})]); });
+  [0,1].forEach(col=>{ if(!labels[col].length) return; bmSpread(labels[col],4,H-4).forEach(([y,r])=>{ const right=col===1, tx=right?W-BM.COL+18:BM.COL-18, an=right?'start':'end', lx=right?W-BM.COL+12:BM.COL-12, ly=y+BM.LINE-4;
+    shapes.push(`<polyline points="${r.ax.toFixed(1)},${r.ay.toFixed(1)} ${(lx+(right?-10:10)).toFixed(1)},${ly.toFixed(1)} ${lx.toFixed(1)},${ly.toFixed(1)}" fill="none" stroke="#8a8984" stroke-width="1"/>`);
+    const u=r.unidad, l2=`${bmFmt(r.anterior,r.dec)} → ${bmFmt(r.actual,r.dec)} ${u}`, l3=`${bmFmt(r.delta,r.dec,true)} ${u}`+(cmdOn?` · ${r.corto}`:'');
+    shapes.push(`<text x="${tx}" y="${(y+BM.LINE).toFixed(1)}" text-anchor="${an}" font-size="13" fill="#15202e"><tspan font-weight="700">${esc(r.nombre)}</tspan><tspan x="${tx}" dy="${BM.LINE}" font-size="12" fill="#3d4a5a">${esc(l2)}</tspan><tspan x="${tx}" dy="${BM.LINE}" font-size="12">${cmdOn?`<tspan fill="${r.color}" font-weight="700">${r.sym} </tspan>`:''}<tspan font-weight="700">${esc(l3)}</tspan></tspan></text>`); }); });
+  return `<div class="bmap" style="position:relative;width:100%;height:0;padding-bottom:${(H/W*100).toFixed(3)}%;background:#fff">${imgs.join('')}<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(title||'')}" style="position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif">${shapes.join('')}</svg></div>`;
+}
+function bmLegend(cmdOn){ if(!cmdOn) return '<p class="note">CMD95 desactivado por el profesional: se muestran los valores y su diferencia, sin interpretarlos frente al error de medida.</p>';
+  return '<p class="note" style="display:flex;gap:14px;flex-wrap:wrap">'+[['aumento','Aumento que supera el CMD95'],['disminucion','Disminución que supera el CMD95'],['no_supera','No supera el CMD95'],['no_disponible','CMD95 no disponible']].map(([s,t])=>`<span><b style="color:${BM_STYLE[s][0]}">${BM_STYLE[s][1]}</b> ${t}</span>`).join('')+'</p>'; }
+function bmTable(rows,cmdOn,cls){ if(!rows.length) return ''; const n=cls==='n'?'n':'num', d0=rows[0].fechaAnterior, d1=rows[0].fechaActual, same=rows.every(r=>r.fechaAnterior===d0&&r.fechaActual===d1);
+  return `<table class="${cls==='n'?'':'res bmt'}"><thead><tr><th>Sitio</th><th>Vista · lado</th><th class="${n}">Anterior${same?'<br><small>'+esc(fdate(d0))+'</small>':''}</th><th class="${n}">Actual${same?'<br><small>'+esc(fdate(d1))+'</small>':''}</th><th class="${n}">Cambio</th>${cmdOn?`<th class="${n}">CMD95</th><th>Interpretación</th>`:''}</tr></thead><tbody>`+
+    rows.map(r=>{ const [c,s]=BM_STYLE[cmdOn&&r.estado?r.estado:'none']; return `<tr><td class="bmt-s">${esc(r.nombre)}</td><td data-l="Vista · lado"><span>${esc(r.vista)}</span></td><td class="${n}" data-l="Anterior"><span>${bmFmt(r.anterior,r.dec)}<span class="bmt-u"> ${esc(r.unidad)}</span></span></td><td class="${n}" data-l="Actual"><span>${bmFmt(r.actual,r.dec)}<span class="bmt-u"> ${esc(r.unidad)}</span></span></td><td class="${n}" data-l="Cambio"><b>${bmFmt(r.delta,r.dec,true)} ${esc(r.unidad)}</b></td>${cmdOn?`<td class="${n}" data-l="CMD95"><span>${r.cmd95!=null?'±'+bmFmt(r.cmd95,r.dec)+' '+esc(r.unidad):'–'}</span></td><td data-l="Interpretación"><span><b style="color:${c}">${s}</b> ${esc(r.texto)}</span></td>`:''}</tr>`; }).join('')+'</tbody></table>'; }
+let CMP_MAPREF='prev';
+function cmpMapRows(T){ const {p}=cmpProt(), side=(p&&p.side)||'derecho', keys=Object.keys(A.SITES).filter(k=>!p||!p.vars||p.vars.indexOf(k)>=0);
+  return {side,rows:A.siteChanges(CMP.map(e=>({V:e.V,date:e.date})),T.tem,T.cmdOn,keys,CMP_MAPREF,side)}; }
+function cmpMapHTML(T,cls){ const {side,rows}=cmpMapRows(T), sex=(CMP[CMP.length-1]||{}).sexo||''; let h='';
+  [['pliegue','Pliegues cutáneos'],['perimetro','Perímetros']].forEach(([t,title])=>{ const rs=rows.filter(r=>r.tipo===t); if(!rs.length) return;
+    h+=`<h3>${title}</h3>${bmMap(rs,sex,side,T.cmdOn,'Mapa corporal · '+title)}<div class="${cls==='n'?'':'tablewrap'}">${bmTable(rs,T.cmdOn,cls)}</div>`; });
+  return h? h+bmLegend(T.cmdOn) : ''; }
+$('cmpMapRef').addEventListener('click',e=>{ const b=e.target.closest('[data-r]'); if(!b) return; CMP_MAPREF=b.dataset.r; [...$('cmpMapRef').children].forEach(x=>x.setAttribute('aria-pressed',x===b)); renderCompare(); });
+
 // ---------- seguimiento con error de medida ----------
 const RAMP_L=['#86b6ef','#6da7ec','#5598e7','#3987e5','#2a78d6','#256abf','#1c5cab','#184f95','#104281'];
 const RAMP_D=['#1c5cab','#256abf','#2a78d6','#3987e5','#5598e7','#6da7ec','#86b6ef','#9ec5f4','#b7d3f6'];
@@ -1183,6 +1254,7 @@ function renderCompare(){
     A.METRICS.filter(m=>metOk(T,m.key)).map(m=>{ const x=deltaInfo(T,m.key);
       return `<tr><td>${m.label}${m.unit?` <span class="note">(${m.unit})</span>`:''}</td>${T.values.map(o=>`<td class="num">${fmt(o[m.key],m.dec)}</td>`).join('')}<td class="num"><b>${x?sg(x.d,m.dec):'–'}</b></td><td class="num">${x&&x.dp!=null?sg(x.dp,1)+' %':'–'}</td>${T.cmdOn?`<td class="num" title="${esc((T.mdcSrc||{})[m.key]||'')}">${isF(T.mdc[m.key])?'±'+fmt(T.mdc[m.key],m.dec):'–'}</td><td>${chipCh(x)}</td>`:''}</tr>`; }).join('')+'</tbody>';
   $('cmpCmdNote').hidden=!T.cmdOn; $('cmpEtmBox').hidden=!T.cmdOn;
+  { const mh=cmpSections().indexOf('mapa')>=0? cmpMapHTML(T) : ''; $('cmpMapBox').hidden=!mh; $('cmpMap').innerHTML=mh; }
   // selector de variables de los paneles
   const avail=A.METRICS.filter(m=>metOk2(T,m.key)).map(m=>m.key);
   const sel=(CMPV||CMP_DEFAULT).filter(k=>avail.indexOf(k)>=0);
@@ -1318,6 +1390,9 @@ function buildCmpReport(){
     ${sec.indexOf('resumen')>=0?`<h2>Resumen de cambios</h2><table><thead><tr><th>Variable</th>${E.map(e=>`<th class="n">${esc(fdate(e.date))}</th>`).join('')}<th class="n">Δ total</th>${T.cmdOn?'<th class="n">CMD95</th><th>Interpretación</th>':''}</tr></thead><tbody>${tblRows.map(m=>{ const x=deltaInfo(T,m.key);
       return `<tr><td>${m.label}${m.unit?' ('+m.unit+')':''}</td>${T.values.map(o=>`<td class="n">${fmt(o[m.key],m.dec)}</td>`).join('')}<td class="n"><b>${x?sg(x.d,m.dec):'–'}</b></td>${T.cmdOn?`<td class="n">${isF(T.mdc[m.key])?'±'+fmt(T.mdc[m.key],m.dec):'–'}</td><td>${chipR(x)}</td>`:''}</tr>`; }).join('')}</tbody></table>
     <p class="note">${T.cmdOn?'Δ total: última menos primera evaluación. CMD95: cambio mínimo detectable al 95 % (1,96 · √2 · error de medida del evaluador). Un cambio mayor que el CMD95 se interpreta como real; uno menor no se distingue del error de medida.'+(T.relLabel?' Fuente: '+esc(T.relLabel)+'.':' Sin estudio test-retest: ETM de las réplicas o tolerancia ISAK, propagado por Monte Carlo.'):'Δ total: última menos primera evaluación. El evaluador desactivó el cambio mínimo detectable: las diferencias se muestran sin interpretar frente al error de medida.'}</p>`:''}${FOOT}</section>`);
+  if(sec.indexOf('mapa')>=0){ const {side,rows}=cmpMapRows(T), sex=(E[n-1]||{}).sexo||'';
+    [['pliegue','Pliegues cutáneos'],['perimetro','Perímetros']].forEach(([t,title])=>{ const rs=rows.filter(r=>r.tipo===t); if(!rs.length) return;
+      pages.push(`<section class="rp">${head}<h2>Mapa corporal · ${title}</h2><p class="note">Valor de ${CMP_MAPREF==='prev'?'la evaluación anterior':'la primera evaluación'} → valor actual y cambio con signo, en el lado ${esc(side)} del evaluado (${t==='pliegue'?'puntos':'arcos'}).${T.cmdOn?' El estado frente al CMD95 se indica con símbolo y texto, además del color.':''}</p>${bmMap(rs,sex,side,T.cmdOn,'Mapa corporal · '+title)}${bmTable(rs,T.cmdOn,'n')}${bmLegend(T.cmdOn)}${FOOT}</section>`); }); }
   for(let i=0;i<img.pn.length;i+=10) pages.push(`<section class="rp">${head}<h2>Seguimiento por variable${i?' (continuación)':''}</h2>
     <p class="note">Cada panel tiene su propia escala.${T.cmdOn?' Banda gris: 1.ª evaluación ± CMD95. Punto relleno: el cambio respecto de la evaluación anterior supera el CMD95.':''}</p>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px">${img.pn.slice(i,i+10).map(x=>`<img src="${x.u}" alt="${esc(MET[x.k].label)}" style="width:100%">`).join('')}</div>${FOOT}</section>`);

@@ -44,7 +44,9 @@ tr.grp td{background:var(--sunk);font-size:11px;text-transform:uppercase;letter-
 .kpi{border:1px solid var(--line);border-top:4px solid var(--c,var(--accent));border-radius:8px;padding:8px 11px}
 .kpi span{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)} .kpi b{display:block;font-family:'IBM Plex Mono',monospace;font-size:21px}
 .kpi i{font-style:normal;font-size:11.5px;color:var(--muted)}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px} .fig{break-inside:avoid;margin:4px 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+table.pf{table-layout:fixed} table.pf td{white-space:normal;vertical-align:top} table.pf th:nth-child(1){width:43%}
+table.pf th:nth-child(2){width:14%} table.pf th:nth-child(3){width:26%} table.pf td.n{white-space:nowrap} .fig{break-inside:avoid;margin:4px 0}
 .notes{white-space:pre-wrap;border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:60px}
 .ruled div{border-bottom:1px solid #c9c7c0;height:30px}
 footer{margin-top:28px;border-top:1px solid var(--line);padding-top:10px;font-size:11.5px;color:var(--muted)}
@@ -193,6 +195,111 @@ def mdc_source_table(T: Tracking):
             f'<th>Origen</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
 
 
+def body_map_section(T: Tracking, N=None, ref="prev") -> str:
+    """Mapa corporal de pliegues y perímetros (figura + capa SVG) con su tabla equivalente.
+    Valores, cambio y estado frente al CMD95 vienen de tracking.site_changes."""
+    from . import bodymap as BM
+    from .tracking import site_changes
+    last = T.evals[-1]
+    prot = last.protocol_obj()
+    side = getattr(prot, "side", "derecho") or "derecho"
+    keys = [k for k in BM.SITES if k in prot.vars]
+    rows = site_changes(T, keys, ref=ref, side=side)
+    if not rows:
+        return ""
+    probs = BM.validate(last.sex, side, [r["key"] for r in rows])
+    bad = {r["key"] for r in rows if any(r["nombre"] + ":" in p for p in probs)}
+    ref_txt = "la evaluación anterior" if ref == "prev" else "la primera evaluación"
+    out = [(N.h2("Mapa corporal de pliegues y perímetros") if N else "<section>") +
+           f'<p class="note">Valor de {ref_txt} → valor actual y cambio con signo, en el lado {side} del evaluado '
+           '(pliegues: puntos; perímetros: arcos). ' +
+           ("El estado frente al CMD95 se indica con símbolo y texto, además del color." if T.cmd_on else
+            "CMD95 desactivado: solo valores y diferencias.") + "</p>"]
+    if probs:
+        out.append('<div class="alerts"><b>Marcas del mapa por revisar</b> (se omiten del dibujo, no de la tabla):<ul>'
+                   + "".join(f"<li>{esc(p)}</li>" for p in probs) + "</ul></div>")
+    for tipo, title in (("pliegue", "Pliegues cutáneos"), ("perimetro", "Perímetros")):
+        rs = [r for r in rows if r["tipo"] == tipo]
+        if not rs:
+            continue
+        draw = [r for r in rs if r["key"] not in bad]
+        out.append(f'<div class="keep"><h3>{title}</h3>'
+                   + BM.svg_map(draw, last.sex, tipo, side, cmd_on=T.cmd_on, title=f"Mapa corporal · {title}")
+                   + "</div>" + BM.table_html(rs, T.cmd_on))
+    out.append(BM.legend_html(T.cmd_on) + "</section>")
+    return "".join(out)
+
+
+LEVEL_STYLE = {"ok": ("#0a7f0a", "✓"), "alerta": ("#b4541f", "!"), "riesgo": ("#c2410c", "▲"), "info": ("#1c5cab", "•"),
+               "": ("#52514e", "")}
+
+
+def profile_for(ev: Evaluation, prot=None):
+    """Perfil del protocolo o, si el protocolo no lo fija, el que corresponde a la edad."""
+    from . import perfiles as PF
+    pid = getattr(prot, "perfil", "") if prot and ev.protocol else ""   # solo si la evaluación declara el protocolo
+    return PF.PERFILES.get(pid) or PF.perfil_por_edad(ev.age)
+
+
+def maturity_bar(mo: float, label="") -> str:
+    """Barra horizontal del offset de madurez (−4 a +4 años) con las zonas pre, circa y post-PHV."""
+    lo, hi, w = -4.0, 4.0, 640
+    x = lambda v: 20 + (min(max(v, lo), hi) - lo) / (hi - lo) * (w - 40)  # noqa: E731
+    zones = [(-4, -1, "#e8eef7", "pre-PHV"), (-1, 1, "#fbeadf", "circa-PHV"), (1, 4, "#e3f1e3", "post-PHV")]
+    g = "".join(f'<rect x="{x(a):.1f}" y="18" width="{x(b) - x(a):.1f}" height="18" fill="{c}"/>'
+                f'<text x="{(x(a) + x(b)) / 2:.1f}" y="31" text-anchor="middle" font-size="11" fill="#3d4a5a">{t}</text>'
+                for a, b, c, t in zones)
+    ticks = "".join(f'<text x="{x(v):.1f}" y="52" text-anchor="middle" font-size="10" fill="#52514e">'
+                    f'{("0" if v == 0 else f"{v:+d}").replace("-", "−")}</text>' for v in range(-4, 5))
+    m = (f'<path d="M{x(mo):.1f},16 l-6,-9 h12 z" fill="#15202e"/>'
+         f'<text x="{x(mo):.1f}" y="6" text-anchor="middle" font-size="11" font-weight="700" fill="#15202e">'
+         f'{C.fmt(mo, 2, True)} años</text>')
+    return (f'<svg viewBox="0 0 {w} 58" style="width:100%;max-width:{w}px;overflow:visible" role="img" '
+            f'aria-label="Offset de madurez {esc(label)}" font-family="IBM Plex Sans, Arial, sans-serif">{g}{ticks}{m}</svg>'
+            '<p class="note">Años respecto del pico de velocidad de crecimiento en estatura (PHV): negativo = antes, '
+            'positivo = después.</p>')
+
+
+def profile_section(ev: Evaluation, prot=None, N=None) -> str:
+    """Sección «Perfil por edad»: indicadores del perfil con su interpretación, cita y validez."""
+    from . import perfiles as PF
+    pf = profile_for(ev, prot)
+    if not pf:
+        return ""
+    rows = PF.evaluar(pf, ev.V, ev.sex, ev.age)
+    if not any(r["valor"] is not None for r in rows):
+        return ""
+    head = (N.h2(f"Perfil por edad: {esc(pf.nombre)}", pb=False) if N else f"<section><h3>{esc(pf.nombre)}</h3>")
+    out = [head + f'<p class="note">{esc(pf.descripcion)}</p>']
+    mo = next((r for r in rows if r["id"] in ("mo_moore", "mo_mirwald") and r["valor"] is not None), None)
+    if mo:
+        out.append(f"<h3>Maduración somática · {esc(mo['nombre'])}</h3>" + maturity_bar(mo["valor"], mo["nombre"]))
+    body, grp = [], None
+    for r in rows:
+        if r["grupo"] != grp:
+            grp = r["grupo"]
+            body.append(f'<tr class="grp"><td colspan="4">{esc(grp)}</td></tr>')
+        if r["valor"] is None:
+            miss = ", ".join("edad" if k == "edad" else "sexo" if k == "sexo" else VAR[k].name.lower()
+                             if k in VAR else k for k in r["faltan"])
+            body.append(f'<tr><td>{esc(r["nombre"])}</td><td class="n">–</td>'
+                        f'<td colspan="2" style="color:var(--muted)">No calculado: falta {esc(miss)}.</td></tr>')
+            continue
+        col, sym = LEVEL_STYLE.get(r["nivel"], LEVEL_STYLE[""])
+        interp = f'<b style="color:{col}">{sym}</b> {esc(r["categoria"])}' if r["categoria"] else ""
+        extra = "".join(f'<br><span class="chip warn">{esc(a)}</span>' for a in r["alertas"])
+        note = f'<br><span style="color:var(--muted);font-size:11.5px">{esc(r["nota"])}</span>' if r["nota"] else ""
+        body.append(f'<tr><td>{esc(r["nombre"])}{note}</td>'
+                    f'<td class="n"><b>{C.fmt(r["valor"], r["dec"])}</b> {esc(r["unidad"])}</td>'
+                    f'<td>{interp}{extra}</td><td style="font-size:11.5px">{esc(r["cita"])}</td></tr>')
+    out.append('<table class="pf"><thead><tr><th>Indicador</th><th class="n">Valor</th><th>Interpretación</th>'
+               f'<th>Referencia</th></tr></thead><tbody>{"".join(body)}</tbody></table>')
+    out.append('<p class="note">Los puntos de corte orientan el tamizaje; no reemplazan la evaluación clínica. '
+               'Si la edad está fuera del rango de validación de una ecuación, el valor se informa con una alerta.</p>'
+               "</section>")
+    return "".join(out)
+
+
 class _Num:
     """Numeración correlativa de secciones (las ausentes no dejan huecos)."""
     def __init__(self):
@@ -236,7 +343,7 @@ def _ref_table(refs):
 
 
 def _comparative_report(T: Tracking, opt: Options | None = None, notes="", brand=None, sections=None,
-                        protocol_name="", refs=None, note_lines=False) -> str:
+                        protocol_name="", refs=None, note_lines=False, map_ref="prev") -> str:
     """sections: lista de claves de protocols.SECTIONS_CMP; None = las que permiten los datos."""
     from . import protocols as PR
     opt = opt or Options()
@@ -277,6 +384,9 @@ def _comparative_report(T: Tracking, opt: Options | None = None, notes="", brand
                 'las diferencias se muestran sin interpretar frente al error de medida.')
         b.append(N.h2("Resumen de cambios", pb=False) + f'<p class="note">{note}</p>'
                  + change_table(T, [m.key for m in METRICS]) + "</section>")
+
+    if "mapa" in sections:
+        b.append(body_map_section(T, N, map_ref))
 
     if "paneles" in sections:
         b.append(N.h2("Seguimiento por variable") +
@@ -366,6 +476,9 @@ def _individual_report(ev: Evaluation, opt: Options | None = None, notes="", bra
         kp.append(f'<div class="kpi" style="--c:#2a78d6"><span>Somatotipo</span>'
                   f'<b>{C.fmt(S["endo"], 1)}-{C.fmt(S["meso"], 1)}-{C.fmt(S["ecto"], 1)}</b><i>{esc(S["cls"])}</i></div>')
     b.append(f'<div class="kpis">{"".join(kp)}</div>')
+
+    if "perfil" in sections:
+        b.append(profile_section(ev, prot, N))
 
     if "kerr" in sections and K["ok"]:
         rows = "".join(f'<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:3px;'
