@@ -316,6 +316,13 @@ with tab_seg:
             else:
                 st.caption("CMD desactivado: las diferencias se muestran sin interpretar frente al error de medida.")
 
+            figs = {}
+            gr_html = RP.growth_section(T.evals, fig=False) if "crecimiento" in av_c else ""
+            if gr_html:
+                st.markdown("##### Crecimiento: IMC para la edad (OMS 2007)")
+                figs["imc_edad_oms"] = RP.growth_chart(T.evals)
+                st.plotly_chart(figs["imc_edad_oms"], **PLOT)
+                st.markdown(gr_html.replace("<section>", "<div>").replace("</section>", "</div>"), unsafe_allow_html=True)
             if "mapa" in av_c:
                 st.markdown("##### Mapa corporal de pliegues y perímetros")
                 map_ref = st.segmented_control("Comparar la última evaluación con", ["prev", "first"], default="prev",
@@ -330,7 +337,6 @@ with tab_seg:
             chosen = st.multiselect("Variables", [m.key for m in METRICS], default=DEFAULT_PANEL,
                                     format_func=lambda k: METRIC[k].label + (f" ({METRIC[k].unit})" if METRIC[k].unit else ""))
             ncol = st.radio("Columnas", [2, 3, 4], index=1, horizontal=True)
-            figs = {}
             if chosen:
                 figs["seguimiento"] = C.tracking_panels(T, chosen, cols=ncol)
                 st.plotly_chart(figs["seguimiento"], **PLOT)
@@ -441,6 +447,17 @@ with tab_ind:
         ev.isak_level = f3.text_input("Nivel ISAK", ev.isak_level)
         if ev.age:
             st.caption(f"Edad: {ev.age:.1f} años")
+        if ev.age is not None and ev.age < 18 or ev.talla_madre or ev.talla_padre:
+            g1, g2, g3, g4 = st.columns(4)
+            ev.talla_madre = g1.number_input("Talla de la madre (cm)", 120.0, 210.0, ev.talla_madre, 0.1, key=f"tm_{eid}")
+            ev.origen_madre = g2.selectbox("Talla de la madre", ["", "medida", "informada"],
+                                           index=["", "medida", "informada"].index(ev.origen_madre or ""),
+                                           format_func=lambda x: x or "—", key=f"om_{eid}")
+            ev.talla_padre = g3.number_input("Talla del padre (cm)", 120.0, 220.0, ev.talla_padre, 0.1, key=f"tp_{eid}")
+            ev.origen_padre = g4.selectbox("Talla del padre", ["", "medida", "informada"],
+                                           index=["", "medida", "informada"].index(ev.origen_padre or ""),
+                                           format_func=lambda x: x or "—", key=f"op_{eid}")
+            st.caption("Tallas de los padres biológicos: solo para la talla adulta predicha (Khamis–Roche).")
 
     with st.expander("Medidas M1–M3 (editables)", expanded=False):
         prot_keys = set(ev.protocol_obj().vars) | set(ev.measured)
@@ -477,10 +494,15 @@ with tab_ind:
                      delta_color="off")
 
     figs_i = {}
-    pf_html = RP.profile_section(ev, ev.protocol_obj())
+    pf_html = RP.profile_section(ev, ev.protocol_obj(), fig=False)
+    if pf_html and RP.growth_chart([ev], height=360):
+        figs_i["imc_edad_oms"] = RP.growth_chart([ev], height=360)
     if pf_html:
         st.markdown(pf_html.replace("<h3>", "<h5>").replace("</h3>", "</h5>")
                     .replace("<section>", "<div>").replace("</section>", "</div>"), unsafe_allow_html=True)
+        if "imc_edad_oms" in figs_i:
+            st.markdown("##### IMC para la edad · OMS 2007 (5–19 años)")
+            st.plotly_chart(figs_i["imc_edad_oms"], **PLOT)
     elif ev.age is None:
         st.caption("Registra la fecha de nacimiento para ver el perfil por edad (niños y jóvenes o adulto mayor).")
     if K["ok"]:

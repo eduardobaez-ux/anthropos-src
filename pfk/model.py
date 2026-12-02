@@ -9,6 +9,14 @@ from . import engine as E
 from .variables import ALL_KEYS, VAR, tol_of
 
 
+def _num(v):
+    try:
+        f = float(str(v).replace(",", "."))
+        return f if f > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass
 class Options:
     tol_level: str = "n2"        # n1 | n2  (tolerancias ISAK)
@@ -37,6 +45,11 @@ class Evaluation:
     date_cell: dt.date | None = None
     protocol: str = ""           # id del protocolo de medición ("" = PFK completa / inferido)
     uid: str = ""
+    # niños y jóvenes: tallas de los padres biológicos (cm) y si fueron medidas o informadas
+    talla_madre: float | None = None
+    talla_padre: float | None = None
+    origen_madre: str = ""       # «medida» | «informada»
+    origen_padre: str = ""
 
     def __post_init__(self):
         if not self.uid:
@@ -126,7 +139,9 @@ class Evaluation:
                 "isak_level": self.isak_level, "equipment": self.equipment, "M": self.M,
                 "source": self.source, "notes": self.notes, "warnings": self.warnings,
                 "date_cell": self.date_cell.isoformat() if self.date_cell else None,
-                "protocol": self.protocol, "uid": self.uid}
+                "protocol": self.protocol, "uid": self.uid,
+                "talla_madre": self.talla_madre, "talla_padre": self.talla_padre,
+                "origen_madre": self.origen_madre, "origen_padre": self.origen_padre}
 
     @classmethod
     def from_dict(cls, o):
@@ -148,6 +163,10 @@ class Evaluation:
             M={k: (list(v) + [None] * 3)[:3] for k, v in o["M"].items() if k in VAR},
             source=o.get("source", "") or o.get("src", ""), notes=o.get("notes", ""),
             date_cell=d(o.get("date_cell")), protocol=o.get("protocol") or info.get("iProt", ""),
-            uid=o.get("uid") or o.get("id", ""), warnings=list(o.get("warnings") or o.get("warn") or []))
+            uid=o.get("uid") or o.get("id", ""), warnings=list(o.get("warnings") or o.get("warn") or []),
+            talla_madre=_num(o.get("talla_madre", info.get("iTMadre"))),
+            talla_padre=_num(o.get("talla_padre", info.get("iTPadre"))),
+            origen_madre=o.get("origen_madre") or info.get("iTMadreO", ""),
+            origen_padre=o.get("origen_padre") or info.get("iTPadreO", ""))
         ev.validate()
         return ev

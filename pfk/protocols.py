@@ -85,7 +85,8 @@ SECTIONS_IND = {"perfil": "Perfil por edad (niños y jóvenes / adulto mayor)",
                 "kerr": "Fraccionamiento en 5 componentes", "indices": "Índices",
                 "ecuaciones": "Ecuaciones de % de grasa", "otros": "Otros modelos (Lee, 4 componentes)",
                 "soma": "Somatotipo", "phantom": "Proporcionalidad Phantom", "medidas": "Medidas y ETM"}
-SECTIONS_CMP = {"resumen": "Resumen de cambios", "mapa": "Mapa corporal de pliegues y perímetros",
+SECTIONS_CMP = {"resumen": "Resumen de cambios", "crecimiento": "Crecimiento: IMC para la edad (OMS 2007)",
+                "mapa": "Mapa corporal de pliegues y perímetros",
                 "paneles": "Seguimiento por variable",
                 "kerr": "Composición en 5 componentes", "pliegues": "Pliegues sitio por sitio",
                 "soma": "Somatotipo", "phantom": "Proporcionalidad Phantom", "etm": "ETM usado"}
@@ -138,6 +139,8 @@ def sections_for(vars_, sex="", kind="ind"):
     from .bodymap import SITES
     if any(k in vs for k in SITES):
         s.add("mapa")
+    if {"peso", "talla"} <= vs:          # se muestra solo si alguna evaluación tiene 5–19 años
+        s.add("crecimiento")
     if "soma" in av:
         s.add("soma")
     if "phantom" in av:
@@ -217,7 +220,8 @@ BUILTIN = [
              "Offset de madurez y edad del PHV (Mirwald; Moore), % grasa pediátrico (Slaughter), cintura/estatura, "
              "Σ pliegues y somatotipo. Registra la fecha de nacimiento.", 2,
              sections_ind=["perfil", "indices", "ecuaciones", "soma", "medidas"],
-             sections_cmp=["resumen", "mapa", "paneles", "pliegues", "soma", "etm"], builtin=True, perfil="ninos"),
+             sections_cmp=["resumen", "crecimiento", "mapa", "paneles", "pliegues", "soma", "etm"], builtin=True,
+             perfil="ninos"),
     Protocol("adulto_mayor", "Adulto mayor: estado nutricional y tamizaje de sarcopenia",
              [k for k in ALL_KEYS if k in ("peso", "talla", "tri", "sub", "brel", "cin", "cad", "mmed", "mus_p",
                                            "pan", "pan_p")],

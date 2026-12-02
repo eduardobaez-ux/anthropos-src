@@ -458,6 +458,57 @@ const ANTRO = (function () {
     return out;
   }
 
+  // ---------- referencias externas: OMS 2007 (IMC para la edad) y Khamis–Roche 1995 (port de pfk/oms.py y khamis_roche.py) ----------
+  // las tablas se inyectan en REF (la página las trae incrustadas; las pruebas las leen de pfk/assets)
+  const REF = { oms: null, kr: null };
+  function NoCalc(msg) { this.message = msg; }
+  const OMS_REF = 'OMS 2007, IMC para la edad (5–19 años)', OMS_LO = 61, OMS_HI = 228;
+  function omsLMS(sx, m) {
+    const t = REF.oms && REF.oms.sexo[sx]; if (!t) throw new NoCalc('faltan las tablas OMS 2007');
+    if (m < OMS_LO || m > OMS_HI) throw new NoCalc(`edad fuera de la referencia OMS 2007 (${OMS_LO}–${OMS_HI} meses)`);
+    const i = Math.floor(m) - OMS_LO, f = m - Math.floor(m);
+    if (f === 0 || i + 1 >= t.mes.length) return [t.L[i], t.M[i], t.S[i]];
+    return ['L', 'M', 'S'].map(k => t[k][i] + f * (t[k][i + 1] - t[k][i]));
+  }
+  const omsSD = (L, M, S, k) => M * Math.pow(1 + L * S * k, 1 / L);
+  function omsZ(bmi, sx, m) {
+    const [L, M, S] = omsLMS(sx, m); let z = (Math.pow(bmi / M, L) - 1) / (L * S);
+    if (z > 3) { const a = omsSD(L, M, S, 3), b = omsSD(L, M, S, 2); z = 3 + (bmi - a) / (a - b); }
+    else if (z < -3) { const a = omsSD(L, M, S, -3), b = omsSD(L, M, S, -2); z = -3 + (bmi - a) / (b - a); }
+    return z;
+  }
+  // función de error con precisión de doble (Numerical Recipes, erfc de Chebyshev; error < 1,2e-7 relativo)
+  function erf(x) { const t = 1 / (1 + 0.5 * Math.abs(x)); const y = t * Math.exp(-x * x - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+    return x >= 0 ? 1 - y : y - 1; }
+  const omsPct = z => 50 * (1 + erf(z / Math.SQRT2));
+  function omsCat(z) { return z > 2 ? ['obesidad (> +2 DE)', 'riesgo'] : z > 1 ? ['sobrepeso (> +1 DE)', 'alerta'] : z < -3 ? ['delgadez severa (< −3 DE)', 'riesgo'] : z < -2 ? ['delgadez (< −2 DE)', 'riesgo'] : ['normal (−2 a +1 DE)', 'ok']; }
+  function bmiForAge(peso, talla, sx, edad) {
+    if (sx !== 'M' && sx !== 'F') throw new NoCalc('falta el sexo');
+    if (!isF(edad)) throw new NoCalc('falta la edad (fecha de nacimiento y de evaluación)');
+    if (!peso || !talla) throw new NoCalc('faltan la masa corporal o la estatura');
+    const m = edad * 12;
+    if (m < OMS_LO) throw new NoCalc('menor de 61 meses: corresponde el estándar OMS 2006 (no incorporado)');
+    if (m > OMS_HI) throw new NoCalc(`mayor de ${OMS_HI} meses (19 años): fuera de la referencia OMS 2007`);
+    const bmi = peso / Math.pow(talla / 100, 2), z = omsZ(bmi, sx, m), c = omsCat(z);
+    return { imc: bmi, z, percentil: omsPct(z), meses: m, categoria: c[0], nivel: c[1], referencia: OMS_REF, improbable: Math.abs(z) > 5 };
+  }
+  const KR_AGES = Array.from({ length: 28 }, (_, i) => 4 + 0.5 * i), IN = 2.54, LB = 0.45359237;
+  function krCoef(sx, age) {
+    if (age < 4 || age > 17.5) throw new NoCalc('No calculable con Khamis–Roche: edad fuera del rango del método (4,0–17,5 años)');
+    const rows = REF.kr[sx];
+    for (let i = 0; i < rows.length - 1; i++) { const a = rows[i], b = rows[i + 1];
+      if (a[0] <= age && age <= b[0]) { if (age === a[0]) return a.slice(1); if (age === b[0]) return b.slice(1); const f = (age - a[0]) / (b[0] - a[0]); return a.slice(1).map((x, j) => x + f * (b[j + 1] - x)); } }
+    return rows[rows.length - 1].slice(1);
+  }
+  function khamisRoche(talla, peso, madre, padre, sx, age) {
+    if (!REF.kr) throw new NoCalc('No calculable con Khamis–Roche: falta la tabla de coeficientes de la fe de erratas de 1995 (pfk/assets/khamis_roche_1995.csv)');
+    const falt = [['talla de la madre', madre], ['talla del padre', padre], ['estatura', talla], ['masa corporal', peso]].filter(x => !x[1]).map(x => x[0]);
+    if (sx !== 'M' && sx !== 'F') falt.push('sexo'); if (!isF(age)) falt.push('edad');
+    if (falt.length) throw new NoCalc('No calculable con Khamis–Roche: falta ' + falt.join(', '));
+    const [b0, b1, b2, b3] = krCoef(sx, age), mid = (madre + padre) / 2 / IN, pred = (b0 + b1 * talla / IN + b2 * peso / LB + b3 * mid) * IN;
+    return { talla_adulta: pred, pct: 100 * talla / pred, metodo: 'Khamis–Roche, tablas corregidas de 1995' };
+  }
+
   // ---------- perfiles por edad: niños y jóvenes, adulto mayor (port de pfk/perfiles.py) ----------
   const mirwald = (V, sx, a) => { const H = V.talla, W = V.peso, SH = V.sentado, LL = H - SH;
     return sx === 'M' ? -9.236 + 0.0002708 * LL * SH - 0.001663 * a * LL + 0.007216 * a * SH + 0.02292 * (W / H * 100)
@@ -480,6 +531,15 @@ const ANTRO = (function () {
         IND('mo_mirwald', 'Offset de madurez (Mirwald et al., 2002)', 'Maduración', 'años', 2, ['peso', 'talla', 'sentado'], mirwald, 'Mirwald et al., 2002', { poblacion: 'Estudio longitudinal de Saskatchewan y Leuven.', needsAge: true, edad: [8, 16], interpreta: v => madurez(v),
           nota: 'Error estándar ≈ 0,6 años; sobrestima el offset en quienes maduran temprano y lo subestima en quienes maduran tarde.' }),
         IND('aphv_mirwald', 'Edad estimada del PHV (Mirwald)', 'Maduración', 'años', 1, ['peso', 'talla', 'sentado'], (V, sx, a) => a - mirwald(V, sx, a), 'Mirwald et al., 2002', { needsAge: true, edad: [8, 16], nota: 'Edad cronológica − offset de madurez.' }),
+        IND('imc', 'Índice de masa corporal', 'Crecimiento (OMS 2007)', 'kg·m⁻²', 1, ['peso', 'talla'], V => V.peso / Math.pow(V.talla / 100, 2), 'Índice clásico'),
+        IND('imc_oms', 'IMC para la edad (puntaje z, OMS 2007)', 'Crecimiento (OMS 2007)', 'z', 2, ['peso', 'talla'], (V, sx, a) => bmiForAge(V.peso, V.talla, sx, a).z, 'OMS 2007 (de Onis et al., 2007)',
+          { poblacion: 'Referencia internacional de 5 a 19 años (61–228 meses).', needsAge: true, interpreta: z => { const c = omsCat(z); return [`${c[0]} · percentil ${omsPct(z).toFixed(1).replace('.', ',')}`, c[1]]; },
+            nota: 'LMS de las tablas oficiales; más allá de ±3 DE, el método restringido de la OMS. Categoría OMS: > +2 obesidad, > +1 sobrepeso, < −2 delgadez, < −3 delgadez severa. La categoría MINSAL queda pendiente: en la adolescencia usa el estadio de Tanner, que Anthropos no registra.' }),
+        IND('talla_adulta', 'Talla adulta predicha (Khamis–Roche, tablas corregidas de 1995)', 'Talla adulta', 'cm', 1, ['talla', 'peso'], (V, sx, a) => khamisRoche(V.talla, V.peso, V.talla_madre, V.talla_padre, sx, a).talla_adulta, 'Khamis y Roche, 1994; 1995',
+          { poblacion: 'Niños sanos blancos de EE. UU. (Fels Longitudinal Study), 4 a 17,5 años.', needsAge: true, edad: [4, 17.5],
+            nota: 'Usa la estatura y el peso actuales y la talla media de los padres biológicos. Desarrollado en población estadounidense: su precisión puede variar en otras poblaciones.' }),
+        IND('pct_talla_adulta', 'Porcentaje de talla adulta predicha alcanzado', 'Talla adulta', '%', 1, ['talla', 'peso'], (V, sx, a) => khamisRoche(V.talla, V.peso, V.talla_madre, V.talla_padre, sx, a).pct, 'Khamis y Roche, 1994; 1995',
+          { needsAge: true, edad: [4, 17.5], nota: '100 × estatura actual / talla adulta predicha.' }),
         IND('cor', 'Índice córmico', 'Proporción', '%', 1, ['talla', 'sentado'], V => V.sentado / V.talla * 100, 'Índice clásico', { nota: 'Talla sentado / estatura × 100. Disminuye durante el estirón (las piernas crecen antes).' }),
         IND('slau', '% grasa (Slaughter et al., 1988; tríceps + pantorrilla)', 'Adiposidad', '%', 1, ['tri', 'pan_p'], (V, sx) => { const t = V.tri + V.pan_p; return sx === 'M' ? 0.735 * t + 1.0 : 0.610 * t + 5.1; }, 'Slaughter et al., 1988', { poblacion: 'Niños y adolescentes de 8 a 18 años.', edad: [8, 18], nota: 'Niños: 0,735 · Σ + 1,0; niñas: 0,610 · Σ + 5,1.' }),
         IND('ict', 'Índice cintura/estatura', 'Riesgo cardiometabólico', '', 3, ['cin', 'talla'], V => V.cin / V.talla, 'McCarthy y Ashwell, 2006', { poblacion: 'Niños y adolescentes.', interpreta: ictCat, nota: 'Punto de corte 0,5 («mantén tu cintura en menos de la mitad de tu estatura»).' })] },
@@ -513,13 +573,15 @@ const ANTRO = (function () {
       const miss = needs.filter((k, i) => needs.indexOf(k) === i && !isF(V[k]));
       if (ind.needsAge && !isF(edad)) miss.push('edad');
       if (!sexo) miss.push('sexo');
-      const row = { id: ind.id, nombre: ind.nombre, grupo: ind.grupo, unidad: ind.unidad, dec: ind.dec, cita: ind.cita, poblacion: ind.poblacion, nota: ind.nota, valor: null, categoria: '', nivel: '', alertas: [], faltan: miss };
+      const row = { id: ind.id, nombre: ind.nombre, grupo: ind.grupo, unidad: ind.unidad, dec: ind.dec, cita: ind.cita, poblacion: ind.poblacion, nota: ind.nota, valor: null, categoria: '', nivel: '', alertas: [], faltan: miss, motivo: '' };
       if (!miss.length) {
-        let v = null; try { v = ind.fn(V, sexo, edad); } catch (e) { v = null; }
+        let v = null; try { v = ind.fn(V, sexo, edad); } catch (e) { v = null; if (e instanceof NoCalc) row.motivo = e.message; }
         if (v != null && isF(v)) {
           row.valor = v;
           if (ind.interpreta) { const c = ind.interpreta(v, sexo, edad); if (c) { row.categoria = c[0]; row.nivel = c[1]; } }
           if (ind.edad && isF(edad) && !(ind.edad[0] <= edad && edad <= ind.edad[1])) row.alertas.push(`Edad fuera del rango de validación (${ind.edad[0]}–${ind.edad[1]} años).`);
+          if (ind.id === 'imc_oms' && Math.abs(v) > 5) row.alertas.push('|z| > 5: valor biológicamente improbable (OMS); revisa peso y estatura.');
+          if (ind.id === 'talla_adulta') [['madre', 'Talla de la madre'], ['padre', 'Talla del padre']].forEach(([w, l]) => { if (V['origen_' + w] === 'informada') row.alertas.push(l + ' informada, no medida.'); });
           if ((ind.id === 'lee' || ind.id === 'smi') && isF(V.peso) && imcF(V) >= 30) row.alertas.push('Lee et al. se validó en adultos no obesos (IMC < 30).');
         }
       }
@@ -528,7 +590,7 @@ const ANTRO = (function () {
     return out;
   }
 
-  return { PERFILES, perfilPorEdad, evaluarPerfil, SITES, siteChanges, METRICS, outcomes, propagate, temTable, tracking, typicalError, analyzeStudy, chi2q, MIN_N, GOOD_N, validate, Z95, GROUPS, VAR, TOL, finalValue, replicate, temGroup, ageOf, bsa, kerr, somatotype, somaFrom, classify, sdd, sad, phantom, twoComp, EQS, leeSMM, fourComp, indices, siri, brozek, isF, KERR_NEEDS, SOMA_NEEDS };
+  return { REF, NoCalc, bmiForAge, omsZ, omsPct, khamisRoche, krCoef, PERFILES, perfilPorEdad, evaluarPerfil, SITES, siteChanges, METRICS, outcomes, propagate, temTable, tracking, typicalError, analyzeStudy, chi2q, MIN_N, GOOD_N, validate, Z95, GROUPS, VAR, TOL, finalValue, replicate, temGroup, ageOf, bsa, kerr, somatotype, somaFrom, classify, sdd, sad, phantom, twoComp, EQS, leeSMM, fourComp, indices, siri, brozek, isF, KERR_NEEDS, SOMA_NEEDS };
 })();
 
 

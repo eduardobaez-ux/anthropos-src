@@ -184,6 +184,15 @@ def render():
         act = f1.text_input("Deporte o actividad", key=f"act_{nv}")
         evl = f2.text_input("Antropometrista", st.session_state.cfg.get("evaluator", ""), key=f"evl_{nv}")
         lvl = f3.selectbox("Nivel ISAK", ["", "1", "2", "3", "4"], key=f"lvl_{nv}")
+        tm = tp = None
+        om = op = ""
+        if getattr(bp, "perfil", "") == "ninos":
+            st.caption("Tallas de los padres biológicos (opcional; para la talla adulta predicha de Khamis–Roche).")
+            g1, g2, g3, g4 = st.columns(4)
+            tm = g1.number_input("Talla de la madre (cm)", 120.0, 210.0, None, 0.1, key=f"tm_{nv}")
+            om = g2.selectbox("Talla de la madre", ["medida", "informada"], key=f"om_{nv}")
+            tp = g3.number_input("Talla del padre (cm)", 120.0, 220.0, None, 0.1, key=f"tp_{nv}")
+            op = g4.selectbox("Talla del padre", ["medida", "informada"], key=f"op_{nv}")
         st.caption("Escribe y presiona Enter: baja por la columna (todas las M1, luego M2, luego M3). "
                    "La columna Estado avisa cuándo tomar la 3.ª medida.")
         mkey = f"newM_{bp.id}_{nv}"
@@ -199,6 +208,7 @@ def render():
             st.error("Falta el nombre o código del evaluado.")
             return
         ev = Evaluation(name=nm, sex=sx, birth=bd, date=ed, activity=act, evaluator=evl, isak_level=lvl, M=dict(M),
+                        talla_madre=tm, talla_padre=tp, origen_madre=om if tm else "", origen_padre=op if tp else "",
                         protocol=bp.id)
         ev.validate()
         ss.evals[ev.id] = ev

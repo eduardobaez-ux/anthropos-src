@@ -82,6 +82,13 @@ def build():
             "fig": {f"{sy}_{st}_{vw}": {"src": BM.figure_data_uri(sy, st, vw), "asp": BM.figure_aspect(sy, st, vw)}
                     for sy in ("piel", "musculo") for st in ("hombre", "mujer") for vw in BM.VIEWS}}
     bmap_js = "window.ANTHROPOS_MAP=" + json.dumps(bmap, ensure_ascii=False, separators=(",", ":")) + ";"
+    # referencias de crecimiento: OMS 2007 (IMC para la edad) y, si está transcrita, la tabla de Khamis–Roche 1995
+    from pfk import khamis_roche as KRM
+    from pfk import oms as OMSM
+    kr = KRM.load()
+    ref_js = "window.ANTHROPOS_REF=" + json.dumps({"oms": OMSM.table(), "kr": kr}, ensure_ascii=False,
+                                                  separators=(",", ":")) + ";"
+    print("  Khamis–Roche: " + ("tabla de 1995 incluida" if kr else "sin tabla (el cálculo queda «no calculable»)"))
 
     icon = MARCA / "icono_512.png"
     fav = png_data(icon, 64)
@@ -107,7 +114,7 @@ def build():
 """
         sw = ("<script>if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)){window.addEventListener('load',function(){"
               "navigator.serviceWorker.register('sw.js').catch(function(){});});}</script>") if hosted else ""
-        return (head + body + script(poly) + "".join(script(v) for v in vendor) + script(engine) + script(proto) + script(bmap_js)
+        return (head + body + script(poly) + "".join(script(v) for v in vendor) + script(engine) + script(proto) + script(bmap_js) + script(ref_js)
                 + script(app) + sw + "\n</body></html>\n")
 
     (OUT / "anthropos.html").write_text(page(False), encoding="utf-8")

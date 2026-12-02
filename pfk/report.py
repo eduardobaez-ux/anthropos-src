@@ -260,17 +260,87 @@ def maturity_bar(mo: float, label="") -> str:
             'positivo = después.</p>')
 
 
-def profile_section(ev: Evaluation, prot=None, N=None) -> str:
+def growth_rows(evals) -> list[dict]:
+    """IMC para la edad (OMS 2007) de cada evaluación: los mismos valores en la app, el informe y el PDF."""
+    from . import oms as O
+    out = []
+    for e in evals:
+        V = e.V
+        r = {"ev": e, "fecha": e.date, "edad": e.age, "peso": V.get("peso"), "talla": V.get("talla"), "imc": None,
+             "z": None, "percentil": None, "categoria": "", "nivel": "", "referencia": O.REF, "motivo": ""}
+        if E.isf(V.get("peso")) and E.isf(V.get("talla")):
+            r["imc"] = V["peso"] / (V["talla"] / 100) ** 2
+        try:
+            g = O.bmi_for_age(V.get("peso"), V.get("talla"), e.sex, e.age)
+            r.update(z=g["z"], percentil=g["percentil"], categoria=g["categoria"], nivel=g["nivel"])
+            if g["improbable"]:
+                r["motivo"] = "|z| > 5: valor biológicamente improbable"
+        except O.NoCalculable as ex:
+            r["motivo"] = str(ex)
+        out.append(r)
+    return out
+
+
+def growth_chart(evals, height=440):
+    """Gráfico OMS de IMC para la edad con todas las visitas (None si ninguna está en 5–19 años)."""
+    rows = growth_rows(evals)
+    if not any(r["z"] is not None for r in rows) or evals[-1].sex not in ("M", "F"):
+        return None
+    cols = C.date_ramp(len(evals))
+    pts = [(r["edad"], r["imc"], f'{r["fecha"]:%d-%m-%Y}' if r["fecha"] else "", c)
+           for r, c in zip(rows, cols) if r["z"] is not None]
+    return C.bmi_for_age_chart(pts, evals[-1].sex, height=height)
+
+
+def growth_section(evals, N=None, fig=True) -> str:
+    """Sección «Crecimiento»; fig=False omite el gráfico (la app lo dibuja aparte)."""
+    rows = growth_rows(evals)
+    if not any(r["z"] is not None for r in rows):
+        return ""
+    head = N.h2("Crecimiento: IMC para la edad (OMS 2007)") if N else "<section>"
+    body = []
+    for r in rows:
+        col, sym = LEVEL_STYLE.get(r["nivel"], LEVEL_STYLE[""])
+        cat = f'<b style="color:{col}">{sym}</b> {esc(r["categoria"])}' if r["categoria"] else esc(r["motivo"])
+        if r["categoria"] and r["motivo"]:
+            cat += f'<br><span class="chip warn">{esc(r["motivo"])}</span>'
+        body.append(f'<tr><td>{r["fecha"]:%d-%m-%Y}</td><td class="n">{C.fmt(r["edad"], 2)}</td>'
+                    f'<td class="n">{C.fmt(r["peso"], 1)}</td><td class="n">{C.fmt(r["talla"], 1)}</td>'
+                    f'<td class="n">{C.fmt(r["imc"], 1)}</td><td class="n"><b>{C.fmt(r["z"], 2, True)}</b></td>'
+                    f'<td class="n">{C.fmt(r["percentil"], 1)}</td><td style="white-space:normal">{cat}</td>'
+                    f'<td style="white-space:normal;font-size:11.5px">{esc(r["referencia"])}</td></tr>')
+    return (head + '<p class="note">Edad en el eje horizontal e IMC en el vertical; líneas oficiales de la OMS '
+            '(mediana, ±1, ±2 y ±3 DE) para el sexo del evaluado, sin extrapolar fuera de 5–19 años. Puntaje z con el '
+            'método LMS (restringido más allá de ±3 DE). Categoría OMS: > +2 obesidad, > +1 sobrepeso, < −2 delgadez, '
+            '< −3 delgadez severa; la categoría MINSAL queda pendiente porque usa el estadio de Tanner.</p>'
+            + (_fig(growth_chart(evals)) if fig else "")
+            + '<table class="gr"><thead><tr><th>Fecha</th><th class="n">Edad (años)</th><th class="n">Peso (kg)</th>'
+            '<th class="n">Talla (cm)</th><th class="n">IMC</th><th class="n">z</th><th class="n">Percentil</th>'
+            f'<th>Categoría OMS</th><th>Referencia</th></tr></thead><tbody>{"".join(body)}</tbody></table></section>')
+
+
+def profile_values(ev: Evaluation) -> dict:
+    """Medidas finales más los datos del perfil que no son medidas (tallas de los padres)."""
+    return dict(ev.V, talla_madre=ev.talla_madre, talla_padre=ev.talla_padre,
+                origen_madre=ev.origen_madre, origen_padre=ev.origen_padre)
+
+
+def profile_section(ev: Evaluation, prot=None, N=None, fig=True) -> str:
     """Sección «Perfil por edad»: indicadores del perfil con su interpretación, cita y validez."""
     from . import perfiles as PF
     pf = profile_for(ev, prot)
     if not pf:
         return ""
-    rows = PF.evaluar(pf, ev.V, ev.sex, ev.age)
+    rows = PF.evaluar(pf, profile_values(ev), ev.sex, ev.age)
     if not any(r["valor"] is not None for r in rows):
         return ""
     head = (N.h2(f"Perfil por edad: {esc(pf.nombre)}", pb=False) if N else f"<section><h3>{esc(pf.nombre)}</h3>")
     out = [head + f'<p class="note">{esc(pf.descripcion)}</p>']
+    imc_z = next((r for r in rows if r["id"] == "imc_oms" and r["valor"] is not None), None)
+    if imc_z and ev.sex in ("M", "F") and fig:
+        bmi = ev.V["peso"] / (ev.V["talla"] / 100) ** 2
+        out.append("<h3>IMC para la edad · OMS 2007 (5–19 años)</h3>"
+                   + _fig(C.bmi_for_age_chart([(ev.age, bmi, ev.label, None)], ev.sex, height=360)))
     mo = next((r for r in rows if r["id"] in ("mo_moore", "mo_mirwald") and r["valor"] is not None), None)
     if mo:
         out.append(f"<h3>Maduración somática · {esc(mo['nombre'])}</h3>" + maturity_bar(mo["valor"], mo["nombre"]))
@@ -280,10 +350,10 @@ def profile_section(ev: Evaluation, prot=None, N=None) -> str:
             grp = r["grupo"]
             body.append(f'<tr class="grp"><td colspan="4">{esc(grp)}</td></tr>')
         if r["valor"] is None:
-            miss = ", ".join("edad" if k == "edad" else "sexo" if k == "sexo" else VAR[k].name.lower()
-                             if k in VAR else k for k in r["faltan"])
+            miss = ", ".join(PF.LABELS.get(k) or (VAR[k].name.lower() if k in VAR else k) for k in r["faltan"])
+            why = r["motivo"] or (f"falta {miss}" if miss else "no se pudo calcular")
             body.append(f'<tr><td>{esc(r["nombre"])}</td><td class="n">–</td>'
-                        f'<td colspan="2" style="color:var(--muted)">No calculado: falta {esc(miss)}.</td></tr>')
+                        f'<td colspan="2" style="color:var(--muted)">No calculado: {esc(why)}.</td></tr>')
             continue
         col, sym = LEVEL_STYLE.get(r["nivel"], LEVEL_STYLE[""])
         interp = f'<b style="color:{col}">{sym}</b> {esc(r["categoria"])}' if r["categoria"] else ""
@@ -384,6 +454,9 @@ def _comparative_report(T: Tracking, opt: Options | None = None, notes="", brand
                 'las diferencias se muestran sin interpretar frente al error de medida.')
         b.append(N.h2("Resumen de cambios", pb=False) + f'<p class="note">{note}</p>'
                  + change_table(T, [m.key for m in METRICS]) + "</section>")
+
+    if "crecimiento" in sections:
+        b.append(growth_section(T.evals, N))
 
     if "mapa" in sections:
         b.append(body_map_section(T, N, map_ref))

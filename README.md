@@ -196,8 +196,18 @@ interpretación (símbolo y texto), su cita y una alerta si la edad está fuera 
   (cortes de Janssen, orientativos).
 - Los indicadores viven en `pfk/perfiles.py` (y en `web_src/engine.js`, con prueba de paridad): para
   sumar una ecuación basta con agregar un `Indicador` con su cita, población, rango de edad y cortes.
-- Pendiente: curvas de crecimiento OMS (necesitan las tablas LMS oficiales) y ecuaciones de masa
-  muscular apendicular.
+- **Crecimiento (niños y jóvenes)**: IMC para la edad con la referencia OMS 2007 (5–19 años, 61–228
+  meses): puntaje z por LMS (restringido de la OMS más allá de ±3 DE), percentil y categoría OMS
+  (> +2 obesidad, > +1 sobrepeso, < −2 delgadez, < −3 delgadez severa). La categoría MINSAL queda
+  pendiente porque usa el estadio de Tanner. Menores de 61 meses: corresponde el estándar OMS 2006 (no
+  incorporado). Gráfico con las líneas oficiales y las visitas, y tabla en el informe comparativo.
+  Las tablas vienen de `CURVAS IMC/` (planillas oficiales de la OMS) y `tools/oms_tablas.py` las
+  convierte en `pfk/assets/oms2007_imc.json`; las pruebas reproducen todas sus líneas z.
+- **Talla adulta predicha (Khamis–Roche, tablas corregidas de 1995)** con la talla de los padres
+  biológicos (medida o informada) y el % de talla adulta alcanzado. Los coeficientes se leen de
+  `pfk/assets/khamis_roche_1995.csv` (plantilla: `khamis_roche_1995.plantilla.csv`); mientras no se
+  transcriba la tabla de la fe de erratas, el resultado es «No calculable con Khamis–Roche».
+- Pendiente: ecuaciones de masa muscular apendicular.
 
 ## Control de calidad al leer la PFK
 
@@ -230,6 +240,8 @@ pfk/tracking.py     seguimiento, ETM propagado y CMD95
 pfk/reliability.py  estudio test-retest: error típico de Hopkins, IC, sesgo, CCI
 pfk/bodymap.py      mapa corporal: sitios, posiciones, validación y dibujo SVG
 pfk/perfiles.py     perfiles por edad: indicadores con cita, población, rango y puntos de corte
+pfk/oms.py          IMC para la edad, OMS 2007 (LMS, z, percentil, categoría)
+pfk/khamis_roche.py talla adulta predicha (Khamis–Roche 1995)
 pfk/charts.py       gráficos Plotly y exportación
 pfk/report.py       informes HTML/PDF
 pfk/store.py        base local (datos/evaluaciones/*.json)

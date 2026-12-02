@@ -1,0 +1,87 @@
+# Anthropos — Módulo pediátrico de IMC para la edad y talla adulta predicha
+
+Implementa dos funciones en el perfil de evaluación de niños y adolescentes:
+
+1. **Curvas OMS de IMC para la edad**, con seguimiento entre visitas.
+2. **Estimación opcional de talla adulta mediante Khamis–Roche**, con los coeficientes corregidos de 1995.
+
+Revisa primero los módulos existentes de protocolos, evaluaciones, seguimiento e informes. Reutiliza sus modelos y componentes. Implementa los cálculos en Python y en JavaScript si ambos motores siguen siendo puntos de entrada de Anthropos. Conserva la compatibilidad con evaluaciones, plantillas y respaldos previos.
+
+## 1. Curvas OMS de IMC para la edad
+
+### Datos de entrada
+
+- Fecha de nacimiento.
+- Fecha de la evaluación.
+- Sexo utilizado por la referencia OMS.
+- Peso en kg y longitud recumbente o talla de pie en cm, según corresponda.
+- Tipo de medición de longitud o talla cuando la referencia requiera distinguirlo.
+
+### Cálculo y referencias
+
+- Calcula `IMC = peso_kg / talla_m²`.
+- Selecciona automáticamente la referencia por edad y sexo:
+  - **Hasta 60 meses:** estándares OMS 2006.
+  - **Desde 61 meses hasta el límite oficial de la tabla:** referencia OMS 2007, conforme a la transición documentada por MINSAL para Chile.
+- Usa los archivos numéricos oficiales y sus instrucciones de cálculo. Utiliza los parámetros LMS cuando corresponda y aplica las reglas oficiales para valores extremos y edad. Verifica cada tramo contra la herramienta OMS correspondiente.
+- Guarda con el resultado la referencia, su versión y el indicador calculado. Mantén el puntaje Z con su precisión interna y redondea solo al mostrarlo.
+- Si faltan datos o la edad está fuera del rango de la referencia, explica qué falta o qué regla impide el cálculo. El IMC absoluto puede mostrarse si dispone de medidas válidas.
+- Si incluyes una categoría nutricional, define por separado los puntos de corte y su fuente. Si esa norma requiere información que Anthropos no registra, muestra el puntaje Z y deja la categoría pendiente.
+
+### Interfaz e informe
+
+- Muestra el **IMC en kg/m²**, el **puntaje Z** y la referencia utilizada.
+- Grafica la **edad en el eje X** y el **IMC en el eje Y**. Superpón las visitas, con fecha, edad e IMC en cada punto. Usa las líneas Z oficiales disponibles.
+- Al cambiar de referencia, identifica el tramo OMS correspondiente en el gráfico. No extrapoles las curvas fuera de sus edades publicadas.
+- En el informe comparativo, incluye una tabla con fecha, edad, peso, longitud o talla, IMC, puntaje Z y referencia. Presenta la misma información en la app y en el PDF.
+
+### Fuentes
+
+- [OMS 2006 — IMC para la edad, nacimiento a 5 años](https://www.who.int/toolkits/child-growth-standards/standards/body-mass-index-for-age-bmi-for-age)
+- [OMS 2007 — IMC para la edad, 5 a 19 años, tablas Excel e instrucciones](https://www.who.int/toolkits/growth-reference-data-for-5to19-years/indicators/bmi-for-age)
+- [OMS — Manual de AnthroPlus para verificar la implementación](https://www.who.int/docs/default-source/child-growth/growth-reference-5-19-years/who-anthroplus-manual.pdf)
+- [MINSAL Chile — Programa Nacional de Salud de la Infancia](https://www.minsal.cl/wp-content/uploads/2021/12/Capi%CC%81tulo-2-Web.pdf#page=128)
+
+## 2. Talla adulta predicha mediante Khamis–Roche
+
+### Datos de entrada
+
+- Edad decimal calculada para la fecha de evaluación.
+- Sexo utilizado por el modelo.
+- Talla actual de pie y peso.
+- Talla de ambos padres biológicos. Registra si cada talla fue medida o informada.
+
+### Cálculo
+
+- Habilita el cálculo entre **4,0 y 17,5 años**, dentro del rango de las tablas.
+- Usa los coeficientes publicados en la **fe de erratas de 1995**, por sexo y edad. Conserva la fuente y revisa que las filas estén completas antes de incorporar la tabla.
+- Interpola linealmente cada coeficiente entre las dos edades semestrales que encierran la edad decimal. En una edad tabulada, usa directamente su fila. No extrapoles.
+- Con los coeficientes originales, convierte la talla a pulgadas y el peso a libras. Calcula la media de las tallas parentales en pulgadas. Devuelve el resultado final en cm.
+
+  `talla_adulta_predicha = b0 + b1 × talla_actual + b2 × peso + b3 × talla_parental_media`
+
+- Si falta alguna talla parental, deja el resultado como **«No calculable con Khamis–Roche»** e indica el dato faltante. No rellenes ese dato con promedios poblacionales.
+- Calcula como salida opcional: `100 × talla_actual_cm / talla_adulta_predicha_cm`. Etiqueta el resultado **«Porcentaje de talla adulta predicha alcanzado»**.
+- Si se muestra el margen de error publicado, identifica su fuente y nivel de cobertura. No lo presentes como un intervalo individual validado para población chilena.
+
+### Interfaz e informe
+
+- Coloca el cálculo en una sección opcional del perfil pediátrico o infantojuvenil deportivo.
+- Muestra **talla actual**, **talla adulta predicha en cm** y, si está activado, **porcentaje de talla adulta predicha alcanzado**.
+- Identifica el método como **«Khamis–Roche, tablas corregidas de 1995»**. Indica que el modelo se desarrolló en niños sanos blancos de Estados Unidos y que su precisión puede variar en otras poblaciones.
+- Presenta este resultado de forma independiente de cualquier futura estimación de años respecto del pico de velocidad de crecimiento.
+
+### Fuentes
+
+- [Khamis y Roche, artículo original](https://publications.aap.org/pediatrics/article/94/4/504/59488/Predicting-Adult-Stature-Without-Using-Skeletal)
+- [Fe de erratas de 1995 — tablas corregidas](https://doi.org/10.1542/peds.95.3.457)
+- [PediTools — calculadora para contrastar casos](https://peditools.org/growth/?calc=adult_height)
+- [PediTools — fuentes, unidades e interpolación](https://www.peditools.org/growth_engine/sources.php)
+
+## 3. Verificación antes de dar el módulo por terminado
+
+- **OMS:** compara casos de ambos sexos contra los resultados oficiales. Incluye 60 y 61 meses, los límites de edad, valores de IMC extremos y datos incompletos. Prueba la diferencia entre longitud recumbente y talla de pie cuando corresponda.
+- **Khamis–Roche:** compara con PediTools casos de ambos sexos en edades tabuladas e intermedias, incluidos 4,0 y 17,5 años. Prueba las conversiones de unidades y verifica que se bloquee el cálculo fuera del rango o con una talla parental faltante.
+- **Paridad:** si se mantienen dos motores, comprueba que Python y JavaScript produzcan los mismos resultados a la precisión mostrada en el informe.
+- **Flujo completo:** crea un caso ficticio con al menos dos visitas, genera el gráfico y el PDF, y comprueba que los valores, las fechas y las referencias coincidan. Abre también una evaluación antigua sin campos pediátricos y verifica que siga siendo utilizable.
+- Entrega un resumen de archivos modificados, fuentes numéricas incorporadas, casos comprobados y cualquier cálculo que haya quedado pendiente por falta de una referencia verificable.

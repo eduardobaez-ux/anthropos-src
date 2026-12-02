@@ -5,6 +5,7 @@ const HOWTOCITE=`Báez San Martín, E. (2026). Anthropos: software de cineantrop
 (function(){
 'use strict';
 const A=ANTRO, $=id=>document.getElementById(id), isF=A.isF;
+if(window.ANTHROPOS_REF){ A.REF.oms=window.ANTHROPOS_REF.oms||null; A.REF.kr=window.ANTHROPOS_REF.kr||null; }   // OMS 2007 y Khamis–Roche
 const fmt=(v,d=1)=>(v!=null&&isFinite(v)? v.toFixed(d).replace('.',',') : '–');
 const sg=(v,d=1)=>{ if(v==null||!isFinite(v)) return '–'; const r=+v.toFixed(d); return r===0? fmt(0,d) : (r>0?'+':'')+fmt(r,d); };
 const num=v=>{ if(v==null) return null; if(typeof v==='number') return isFinite(v)? v : null; const s=String(v).trim().replace(/\s/g,''); if(!s) return null; const n=parseFloat(s.replace(',','.')); return isFinite(n)? n : null; };
@@ -18,7 +19,7 @@ let COMPS=[];           // comparaciones de somatotipo {name,endo,meso,ecto}
 let PREV=null;          // evaluación anterior {label, V, sexo, edad}
 let ETM={};             // ETM[grupo] = {n,k,data:[sujeto][variable][medida]}
 let R=null;             // resultados
-const INFO=['iNombre','iSexo','iNac','iFecha','iEdad','iAct','iPop','iEtnia','iEval','iNivel','iEquipo','iProt'];
+const INFO=['iNombre','iSexo','iNac','iFecha','iEdad','iAct','iPop','iEtnia','iEval','iNivel','iEquipo','iProt','iTMadre','iTMadreO','iTPadre','iTPadreO'];
 let PARSE_WARN=[];      // avisos de la lectura del archivo (fecha, etiquetas)
 const tolOf=k=>A.TOL[$('tol').value][A.VAR[k].tol];
 function setMsg(t,warn){ const m=$('loadMsg'); m.textContent=t; m.classList.toggle('warn',!!warn); }
@@ -56,7 +57,7 @@ const dateOf=s=>{ if(!s) return null; const d=new Date(s+'T12:00:00'); return is
 function syncAge(){ const a=A.ageOf(dateOf($('iNac').value),dateOf($('iFecha').value)); if(a!=null) $('iEdad').value=a.toFixed(1); }
 ['iNac','iFecha'].forEach(id=>$(id).addEventListener('change',()=>{ syncAge(); schedule(); }));
 INFO.forEach(id=>$(id).addEventListener(id==='iNac'||id==='iFecha'?'change':'input',schedule));
-['iSexo','iPop','iEtnia','iNivel'].forEach(id=>$(id).addEventListener('change',schedule));
+['iSexo','iPop','iEtnia','iNivel','iTMadre','iTMadreO','iTPadre','iTPadreO'].forEach(id=>$(id).addEventListener('change',schedule));
 $('iSexo').addEventListener('change',()=>renderProt());
 const getInfo=()=>Object.fromEntries(INFO.map(id=>[id,$(id).value]));
 function setInfo(o){ INFO.forEach(id=>{ if(o[id]!=null) $(id).value=o[id]; }); }
@@ -116,7 +117,7 @@ async function parsePFK(buf,fname){
   return {M:Mx,info,warn};
 }
 // JSON de la versión de escritorio (Python) → formato de esta página
-function fromPython(o){ return {info:{iNombre:o.name||'',iSexo:o.sex||'',iNac:o.birth||'',iFecha:o.date||'',iEdad:o.age_cell!=null?String(o.age_cell):'',iAct:o.activity||'',iEval:o.evaluator||'',iNivel:o.isak_level||'',iEquipo:(o.equipment||[]).join(', '),iProt:o.protocol||''},M:o.M||{},COMPS:[],notes:o.notes||'',warn:o.warnings||[]}; }
+function fromPython(o){ return {info:{iNombre:o.name||'',iSexo:o.sex||'',iNac:o.birth||'',iFecha:o.date||'',iEdad:o.age_cell!=null?String(o.age_cell):'',iAct:o.activity||'',iEval:o.evaluator||'',iNivel:o.isak_level||'',iEquipo:(o.equipment||[]).join(', '),iProt:o.protocol||'',iTMadre:o.talla_madre!=null?String(o.talla_madre):'',iTMadreO:o.origen_madre||'',iTPadre:o.talla_padre!=null?String(o.talla_padre):'',iTPadreO:o.origen_padre||''},M:o.M||{},COMPS:[],notes:o.notes||'',warn:o.warnings||[]}; }
 const fdate=s=>s? s.split('-').reverse().join('-') : '—';
 function stateJSON(){ return {app:'calculadora-cineantropometrica',version:1,info:getInfo(),M,COMPS,ETM,PREV,opts:{tol:$('tol').value,adj:$('oAdj').checked,conv:$('oConv').value,sup:$('oSup').value},notes:$('rNotes').value}; }
 async function readAny(f){ const buf=await f.arrayBuffer();
@@ -236,8 +237,27 @@ function compute(){
 }
 // ---------- perfil por edad (niños y jóvenes / adulto mayor) ----------
 // el del protocolo elegido o, si el protocolo no lo fija, el que corresponde a la edad
-function perfilDe(V,sexo,edad){ const p=(PROT&&PROT.perfil&&A.PERFILES[PROT.perfil])||A.perfilPorEdad(edad); if(!p) return null;
-  const rows=A.evaluarPerfil(p,V,sexo,edad); return rows.some(r=>r.valor!=null)? {p,rows} : null; }
+function perfilDe(V,sexo,edad){
+  const ex=A.ageOf(dateOf($('iNac').value),dateOf($('iFecha').value)); if(ex!=null) edad=ex;     // edad exacta (meses OMS)
+  const p=(PROT&&PROT.perfil&&A.PERFILES[PROT.perfil])||A.perfilPorEdad(edad); if(!p) return null;
+  const VV=Object.assign({},V,{talla_madre:num($('iTMadre').value),talla_padre:num($('iTPadre').value),origen_madre:$('iTMadreO').value,origen_padre:$('iTPadreO').value});
+  const rows=A.evaluarPerfil(p,VV,sexo,edad); return rows.some(r=>r.valor!=null)? {p,rows,edad,sexo,bmi:isF(V.peso)&&isF(V.talla)?V.peso/Math.pow(V.talla/100,2):null} : null; }
+// IMC para la edad (OMS 2007): líneas oficiales −3…+3 DE y las visitas [{edad, imc, label, col}]
+function growthE(el,pts,sex){
+  const t=A.REF.oms&&A.REF.oms.sexo[sex]; if(!t) return echEmpty(el,'Sin tablas OMS');
+  const ch=ech(el,()=>growthE(el,pts,sex)); el.__draw=d=>growthE(d,pts,sex);
+  const ST={0:[C.ink,2.2,'solid'],1:[C.muted,1.3,'dashed'],'-1':[C.muted,1.3,'dashed'],2:['#ec835a',1.5,'solid'],'-2':['#ec835a',1.5,'solid'],3:['#d03b3b',1.5,'solid'],'-3':['#d03b3b',1.5,'solid']};
+  const lines=[-3,-2,-1,0,1,2,3].map(k=>{ const [c,w,ty]=ST[k], lab=k===0?'mediana':(k>0?'+':'−')+Math.abs(k)+' DE';
+    return {type:'line',name:lab,data:t.mes.map((m,i)=>[m/12,t.sd[String(k)][i]]),showSymbol:false,silent:true,lineStyle:{color:c,width:w,type:ty},z:1,
+      endLabel:{show:true,formatter:lab,color:c,fontFamily:EF.sans,fontSize:10.5}}; });
+  const vis=pts.filter(p=>isF(p.imc)&&isF(p.edad));
+  ch.setOption({animation:!SNAP,grid:{left:8,right:70,top:36,bottom:30,containLabel:true},
+    tooltip:echTip({trigger:'item',formatter:q=>{ const p=vis[q.dataIndex]; return p? tBox(esc(p.label),C.ink,[tRow('Edad',fmt(p.edad,1)+' años'),tRow('IMC',fmt(p.imc,1)+' kg·m⁻²')]):''; }}),
+    xAxis:Object.assign(echAxis(),{type:'value',min:5,max:19,interval:1,name:'edad (años)',nameLocation:'middle',nameGap:24,nameTextStyle:{color:C.muted,fontFamily:EF.sans}}),
+    yAxis:Object.assign(echAxis(),{type:'value',scale:true,name:'IMC (kg·m⁻²)',nameTextStyle:{color:C.muted,fontFamily:EF.sans,align:'left'}}),
+    series:lines.concat([{type:'line',name:'visitas',data:vis.map(p=>[p.edad,p.imc]),symbolSize:10,lineStyle:{color:C.c1,width:1.5},z:3,
+      itemStyle:{color:C.c1,borderColor:C.surface,borderWidth:2},label:{show:true,position:'top',fontFamily:EF.mono,fontSize:10.5,color:C.ink,formatter:q=>q.dataIndex===0||q.dataIndex===vis.length-1?vis[q.dataIndex].label:''}}])},{notMerge:true});
+}
 const PF_STYLE={ok:['#0a7f0a','✓'],alerta:['#b4541f','!'],riesgo:['#c2410c','▲'],info:['#1c5cab','•'],'':['#52514e','']};
 function matBar(mo){ const lo=-4, hi=4, w=640, x=v=>20+(Math.min(Math.max(v,lo),hi)-lo)/(hi-lo)*(w-40);
   const z=[[-4,-1,'#e8eef7','pre-PHV'],[-1,1,'#fbeadf','circa-PHV'],[1,4,'#e3f1e3','post-PHV']].map(([a,b,c,t])=>`<rect x="${x(a).toFixed(1)}" y="18" width="${(x(b)-x(a)).toFixed(1)}" height="18" fill="${c}"/><text x="${((x(a)+x(b))/2).toFixed(1)}" y="31" text-anchor="middle" font-size="11" fill="#3d4a5a">${t}</text>`).join('');
@@ -245,7 +265,8 @@ function matBar(mo){ const lo=-4, hi=4, w=640, x=v=>20+(Math.min(Math.max(v,lo),
   return `<svg viewBox="0 0 ${w} 58" style="width:100%;max-width:${w}px;overflow:visible;background:#fff;border-radius:8px" role="img" aria-label="Offset de madurez" font-family="IBM Plex Sans, Arial, sans-serif">${z}${tk}<path d="M${x(mo).toFixed(1)},16 l-6,-9 h12 z" fill="#15202e"/><text x="${x(mo).toFixed(1)}" y="6" text-anchor="middle" font-size="11" font-weight="700" fill="#15202e">${sg(mo,2)} años</text></svg><p class="note">Años respecto del pico de velocidad de crecimiento en estatura (PHV): negativo = antes, positivo = después.</p>`; }
 function pfTableHTML(rows,cls){ const n=cls==='n'?'n':'num'; let g=null, h=`<thead><tr><th>Indicador</th><th class="${n}">Valor</th><th>Interpretación</th><th>Referencia</th></tr></thead><tbody>`;
   rows.forEach(r=>{ if(r.grupo!==g){ g=r.grupo; h+=`<tr class="grp"><td colspan="4">${esc(g)}</td></tr>`; }
-    if(r.valor==null){ h+=`<tr><td>${esc(r.nombre)}</td><td class="${n}">–</td><td colspan="2" class="note">No calculado: falta ${esc(r.faltan.map(k=>k==='edad'||k==='sexo'?k:kname(k)).join(', '))}.</td></tr>`; return; }
+    if(r.valor==null){ const miss=r.faltan.map(k=>k==='edad'||k==='sexo'?k:kname(k)).join(', ');
+      h+=`<tr><td>${esc(r.nombre)}</td><td class="${n}">–</td><td colspan="2" class="note">No calculado: ${esc(r.motivo||(miss?'falta '+miss:'no se pudo calcular'))}.</td></tr>`; return; }
     const [c,sy]=PF_STYLE[r.nivel]||PF_STYLE[''];
     h+=`<tr><td>${esc(r.nombre)}${r.nota?`<br><span class="note" style="font-size:11.5px">${esc(r.nota)}</span>`:''}</td><td class="${n}"><b>${fmt(r.valor,r.dec)}</b> ${esc(r.unidad)}</td><td>${r.categoria?`<b style="color:${c}">${sy}</b> ${esc(r.categoria)}`:''}${r.alertas.map(a=>`<br><span class="chip warn">${esc(a)}</span>`).join('')}</td><td style="font-size:11.5px">${esc(r.cita)}</td></tr>`; });
   return h+'</tbody>'; }
@@ -253,7 +274,9 @@ function renderPerfil(){ const box=$('secPerfil'), F=R&&R.PF, on=F&&secInd().ind
   $('pfTitle').textContent='Perfil por edad: '+F.p.nombre; $('pfDesc').textContent=F.p.descripcion;
   const mo=F.rows.find(r=>(r.id==='mo_moore'||r.id==='mo_mirwald')&&r.valor!=null);
   $('pfMat').innerHTML=mo? `<h3>Maduración somática · ${esc(mo.nombre)}</h3>`+matBar(mo.valor) : '';
-  $('pfTable').innerHTML=pfTableHTML(F.rows); }
+  $('pfTable').innerHTML=pfTableHTML(F.rows);
+  const g=F.rows.find(r=>r.id==='imc_oms'&&r.valor!=null); $('pfGrowth').hidden=!g;
+  if(g) growthE($('pfGrowthE'),[{edad:F.edad,imc:F.bmi,label:fdate($('iFecha').value)}],F.sexo); }
 ['oAdj','oConv','oSup','oShowNa','rEq'].forEach(id=>$(id).addEventListener('change',compute));
 const kname=k=>A.VAR[k]? A.VAR[k].name.toLowerCase() : k;
 const missTxt=m=>'Faltan: '+m.map(kname).join(', ')+'.';
@@ -642,7 +665,7 @@ function png(id,title){
   EXPORT_SCALE=0; if(prev==null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme',prev); readColors(); draw();
   o.toBlob(b=>{ if(b) saveFile(id+'_'+slug($('iNombre').value)+'.png',b); },'image/png');
 }
-const PNGT={cKerr:'Fraccionamiento en 5 componentes',cEq:'Porcentaje de grasa según ecuación',cSoma:'Somatocarta'}; PH_GROUPS.forEach(([g,t])=>PNGT['ph_'+g]='Perfil Phantom · '+t);
+const PNGT={cKerr:'Fraccionamiento en 5 componentes',cEq:'Porcentaje de grasa según ecuación',cSoma:'Somatocarta',pfGrowthE:'IMC para la edad · OMS 2007',cmpGrowthE:'Crecimiento: IMC para la edad (OMS 2007)'}; PH_GROUPS.forEach(([g,t])=>PNGT['ph_'+g]='Perfil Phantom · '+t);
 document.addEventListener('click',e=>{ const b=e.target.closest('[data-png]'); if(b) png(b.dataset.png,PNGT[b.dataset.png]||''); });
 
 // ---------- CSV ----------
@@ -671,7 +694,7 @@ function snapshots(){
   EXPORT_SCALE=0; if(prev==null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme',prev); readColors(); draw();
   return out;
 }
-const REPORT_CSS=`.rp table.pft{table-layout:fixed}.rp .pft td{white-space:normal;vertical-align:top}.rp .pft td.n{white-space:nowrap}.rp .pft th:nth-child(1){width:42%}.rp .pft th:nth-child(2){width:15%}.rp .pft th:nth-child(4){width:18%}.rp{width:794px;height:1123px;background:#fff;color:#15202E;font-family:'IBM Plex Sans',Arial,sans-serif;font-size:12px;line-height:1.4;padding:36px 46px 60px;box-sizing:border-box;position:relative;overflow:hidden;display:flex;flex-direction:column;gap:10px}
+const REPORT_CSS=`.rp .grt td:first-child{white-space:nowrap}.rp .grt td{white-space:normal;vertical-align:top}.rp table.pft{table-layout:fixed}.rp .pft td{white-space:normal;vertical-align:top}.rp .pft td.n{white-space:nowrap}.rp .pft th:nth-child(1){width:42%}.rp .pft th:nth-child(2){width:15%}.rp .pft th:nth-child(4){width:18%}.rp{width:794px;height:1123px;background:#fff;color:#15202E;font-family:'IBM Plex Sans',Arial,sans-serif;font-size:12px;line-height:1.4;padding:36px 46px 60px;box-sizing:border-box;position:relative;overflow:hidden;display:flex;flex-direction:column;gap:10px}
 .rp *{box-sizing:border-box}.rp h1{font-family:'Source Serif 4',Georgia,serif;font-size:25px;line-height:1.15;margin:0;color:#13233F}.rp h2{font-family:'Source Serif 4',Georgia,serif;font-size:16px;margin:0;color:#13233F}
 .rp .top{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #13233F;padding-bottom:8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#556273}.rp .top b{color:#13233F}.rp .top .br{display:flex;align-items:center;gap:12px}.rp .top img{height:38px;width:auto;max-width:170px;display:block}
 .rp .info{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 14px;background:#F1F4F7;border-radius:8px;padding:10px 12px}.rp .info div{display:flex;flex-direction:column}.rp .info span{font-size:9.5px;text-transform:uppercase;letter-spacing:.06em;color:#556273}.rp .info b{font-size:12px;font-weight:600}
@@ -767,7 +790,8 @@ function buildReport(){
     <p class="note">Referencias: ${REFS.concat(eqCites).map(esc).join(' · ')}.</p>
     ${foot()}</section>`;
   const PF=SEC.indexOf('perfil')>=0? R.PF : null, mo=PF&&PF.rows.find(r=>(r.id==='mo_moore'||r.id==='mo_mirwald')&&r.valor!=null);
-  const pPF=PF? `<section class="rp">${head}<h2>Perfil por edad: ${esc(PF.p.nombre)}</h2><p class="note">${esc(PF.p.descripcion)}</p>${mo?`<h3>Maduración somática · ${esc(mo.nombre)}</h3>`+matBar(mo.valor):''}<table class="pft">${pfTableHTML(PF.rows,'n')}</table><p class="note">Los puntos de corte orientan el tamizaje; no reemplazan la evaluación clínica. Si la edad está fuera del rango de validación de una ecuación, el valor se informa con una alerta.</p>${foot()}</section>` : '';
+  const gz=PF&&PF.rows.find(r=>r.id==='imc_oms'&&r.valor!=null), gimg=gz? withLight(()=>echSnap(d=>growthE(d,[{edad:PF.edad,imc:PF.bmi,label:fdate($('iFecha').value)}],PF.sexo),700,300)) : '';
+  const pPF=PF? `<section class="rp">${head}<h2>Perfil por edad: ${esc(PF.p.nombre)}</h2><p class="note">${esc(PF.p.descripcion)}</p>${gimg?`<h3>IMC para la edad · OMS 2007 (5–19 años)</h3><img src="${gimg}" alt="IMC para la edad" style="width:100%">`:''}${mo?`<h3>Maduración somática · ${esc(mo.nombre)}</h3>`+matBar(mo.valor):''}<table class="pft">${pfTableHTML(PF.rows,'n')}</table><p class="note">Los puntos de corte orientan el tamizaje; no reemplazan la evaluación clínica. Si la edad está fuera del rango de validación de una ecuación, el valor se informa con una alerta.</p>${foot()}</section>` : '';
   const pages=[p1]; if(pPF) pages.push(pPF); if(SEC.indexOf('ecuaciones')>=0||SEC.indexOf('otros')>=0) pages.push(p2); if(SEC.indexOf('soma')>=0&&SO.ok) pages.push(p3);
   if(SEC.indexOf('phantom')>=0&&R.P.ok) pages.push(p4); if(SEC.indexOf('medidas')>=0) pages.push(p5); pages.push(p6);
   return `<style>${REPORT_CSS}</style>`+pages.map((p,i)=>p.replace('\u0000FOOT\u0000',rFoot(FOOTT,i+1,pages.length))).join('');
@@ -1202,6 +1226,18 @@ function cmpMapHTML(T,cls){ const {side,rows}=cmpMapRows(T), sex=(CMP[CMP.length
   return h? h+bmLegend(T.cmdOn) : ''; }
 $('cmpMapRef').addEventListener('click',e=>{ const b=e.target.closest('[data-r]'); if(!b) return; CMP_MAPREF=b.dataset.r; [...$('cmpMapRef').children].forEach(x=>x.setAttribute('aria-pressed',x===b)); renderCompare(); });
 
+// ---------- crecimiento: IMC para la edad (OMS 2007) en la comparación (igual que report.growth_rows) ----------
+function growthRows(E){ return E.map(e=>{ const r={fecha:e.date,edad:e.edad,peso:e.V.peso,talla:e.V.talla,imc:null,z:null,percentil:null,categoria:'',nivel:'',referencia:'OMS 2007, IMC para la edad (5–19 años)',motivo:''};
+  if(isF(e.V.peso)&&isF(e.V.talla)) r.imc=e.V.peso/Math.pow(e.V.talla/100,2);
+  try{ const g=A.bmiForAge(e.V.peso,e.V.talla,e.sexo,e.edad); Object.assign(r,{z:g.z,percentil:g.percentil,categoria:g.categoria,nivel:g.nivel}); if(g.improbable) r.motivo='|z| > 5: valor biológicamente improbable'; }
+  catch(err){ r.motivo=err&&err.message||String(err); }
+  return r; }); }
+function growthPts(G,E){ return G.map((r,i)=>({edad:r.edad,imc:r.z!=null?r.imc:null,label:fdate(r.fecha),col:E[i].col})); }
+function growthTable(G,cls){ const n=cls==='n'?'n':'num';
+  return `<thead><tr><th>Fecha</th><th class="${n}">Edad (años)</th><th class="${n}">Peso (kg)</th><th class="${n}">Talla (cm)</th><th class="${n}">IMC</th><th class="${n}">z</th><th class="${n}">Percentil</th><th>Categoría OMS</th><th>Referencia</th></tr></thead><tbody>`+
+    G.map(r=>{ const [c,sy]=PF_STYLE[r.nivel]||PF_STYLE['']; const cat=r.categoria? `<b style="color:${c}">${sy}</b> ${esc(r.categoria)}${r.motivo?`<br><span class="chip warn">${esc(r.motivo)}</span>`:''}` : esc(r.motivo);
+      return `<tr><td>${esc(fdate(r.fecha))}</td><td class="${n}">${fmt(r.edad,2)}</td><td class="${n}">${fmt(r.peso,1)}</td><td class="${n}">${fmt(r.talla,1)}</td><td class="${n}">${fmt(r.imc,1)}</td><td class="${n}"><b>${r.z!=null?sg(r.z,2):'–'}</b></td><td class="${n}">${r.percentil!=null?fmt(r.percentil,1):'–'}</td><td>${cat}</td><td style="font-size:11.5px">${esc(r.referencia)}</td></tr>`; }).join('')+'</tbody>'; }
+
 // ---------- seguimiento con error de medida ----------
 const RAMP_L=['#86b6ef','#6da7ec','#5598e7','#3987e5','#2a78d6','#256abf','#1c5cab','#184f95','#104281'];
 const RAMP_D=['#1c5cab','#256abf','#2a78d6','#3987e5','#5598e7','#6da7ec','#86b6ef','#9ec5f4','#b7d3f6'];
@@ -1255,6 +1291,8 @@ function renderCompare(){
       return `<tr><td>${m.label}${m.unit?` <span class="note">(${m.unit})</span>`:''}</td>${T.values.map(o=>`<td class="num">${fmt(o[m.key],m.dec)}</td>`).join('')}<td class="num"><b>${x?sg(x.d,m.dec):'–'}</b></td><td class="num">${x&&x.dp!=null?sg(x.dp,1)+' %':'–'}</td>${T.cmdOn?`<td class="num" title="${esc((T.mdcSrc||{})[m.key]||'')}">${isF(T.mdc[m.key])?'±'+fmt(T.mdc[m.key],m.dec):'–'}</td><td>${chipCh(x)}</td>`:''}</tr>`; }).join('')+'</tbody>';
   $('cmpCmdNote').hidden=!T.cmdOn; $('cmpEtmBox').hidden=!T.cmdOn;
   { const mh=cmpSections().indexOf('mapa')>=0? cmpMapHTML(T) : ''; $('cmpMapBox').hidden=!mh; $('cmpMap').innerHTML=mh; }
+  { const G=cmpSections().indexOf('crecimiento')>=0? growthRows(E) : [], on=G.some(r=>r.z!=null); $('cmpGrowthBox').hidden=!on;
+    if(on){ $('cmpGrowthT').innerHTML=growthTable(G); growthE($('cmpGrowthE'),growthPts(G,E),E[E.length-1].sexo); } }
   // selector de variables de los paneles
   const avail=A.METRICS.filter(m=>metOk2(T,m.key)).map(m=>m.key);
   const sel=(CMPV||CMP_DEFAULT).filter(k=>avail.indexOf(k)>=0);
@@ -1390,6 +1428,8 @@ function buildCmpReport(){
     ${sec.indexOf('resumen')>=0?`<h2>Resumen de cambios</h2><table><thead><tr><th>Variable</th>${E.map(e=>`<th class="n">${esc(fdate(e.date))}</th>`).join('')}<th class="n">Δ total</th>${T.cmdOn?'<th class="n">CMD95</th><th>Interpretación</th>':''}</tr></thead><tbody>${tblRows.map(m=>{ const x=deltaInfo(T,m.key);
       return `<tr><td>${m.label}${m.unit?' ('+m.unit+')':''}</td>${T.values.map(o=>`<td class="n">${fmt(o[m.key],m.dec)}</td>`).join('')}<td class="n"><b>${x?sg(x.d,m.dec):'–'}</b></td>${T.cmdOn?`<td class="n">${isF(T.mdc[m.key])?'±'+fmt(T.mdc[m.key],m.dec):'–'}</td><td>${chipR(x)}</td>`:''}</tr>`; }).join('')}</tbody></table>
     <p class="note">${T.cmdOn?'Δ total: última menos primera evaluación. CMD95: cambio mínimo detectable al 95 % (1,96 · √2 · error de medida del evaluador). Un cambio mayor que el CMD95 se interpreta como real; uno menor no se distingue del error de medida.'+(T.relLabel?' Fuente: '+esc(T.relLabel)+'.':' Sin estudio test-retest: ETM de las réplicas o tolerancia ISAK, propagado por Monte Carlo.'):'Δ total: última menos primera evaluación. El evaluador desactivó el cambio mínimo detectable: las diferencias se muestran sin interpretar frente al error de medida.'}</p>`:''}${FOOT}</section>`);
+  if(sec.indexOf('crecimiento')>=0){ const G=growthRows(E); if(G.some(r=>r.z!=null)){ const gi=withLight(()=>echSnap(d=>growthE(d,growthPts(G,E),E[n-1].sexo),700,380));
+    pages.push(`<section class="rp">${head}<h2>Crecimiento: IMC para la edad (OMS 2007)</h2><p class="note">Líneas oficiales de la OMS (mediana, ±1, ±2 y ±3 DE) para el sexo del evaluado, sin extrapolar fuera de 5–19 años. Puntaje z con el método LMS (restringido más allá de ±3 DE). Categoría OMS: &gt; +2 obesidad, &gt; +1 sobrepeso, &lt; −2 delgadez, &lt; −3 delgadez severa; la categoría MINSAL queda pendiente porque usa el estadio de Tanner.</p><img src="${gi}" alt="IMC para la edad" style="width:100%"><table class="grt">${growthTable(G,'n')}</table>${FOOT}</section>`); } }
   if(sec.indexOf('mapa')>=0){ const {side,rows}=cmpMapRows(T), sex=(E[n-1]||{}).sexo||'';
     [['pliegue','Pliegues cutáneos'],['perimetro','Perímetros']].forEach(([t,title])=>{ const rs=rows.filter(r=>r.tipo===t); if(!rs.length) return;
       pages.push(`<section class="rp">${head}<h2>Mapa corporal · ${title}</h2><p class="note">Valor de ${CMP_MAPREF==='prev'?'la evaluación anterior':'la primera evaluación'} → valor actual y cambio con signo, en el lado ${esc(side)} del evaluado (${t==='pliegue'?'puntos':'arcos'}).${T.cmdOn?' El estado frente al CMD95 se indica con símbolo y texto, además del color.':''}</p>${bmMap(rs,sex,side,T.cmdOn,'Mapa corporal · '+title)}${bmTable(rs,T.cmdOn,'n')}${bmLegend(T.cmdOn)}${FOOT}</section>`); }); }

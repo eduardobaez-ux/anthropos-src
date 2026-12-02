@@ -7,6 +7,8 @@ sumar un `Indicador` a la lista del perfil (el motor y los informes no cambian).
 
 Referencias
 -----------
+de Onis M, Onyango AW, Borghi E, et al. (2007). Bull World Health Organ 85(9):660-667 (referencia OMS 2007).
+Khamis HJ, Roche AF (1994). Pediatrics 94(4):504-507; fe de erratas: Pediatrics 1995;95(3):457.
 Mirwald RL, Baxter-Jones ADG, Bailey DA, Beunen GP (2002). Med Sci Sports Exerc 34(4):689-694.
 Moore SA, McKay HA, Macdonald H, et al. (2015). Med Sci Sports Exerc 47(8):1755-1764.
 Slaughter MH, Lohman TG, Boileau RA, et al. (1988). Hum Biol 60(5):709-723.
@@ -29,8 +31,11 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import engine as E
+from . import khamis_roche as KR
+from . import oms as OMS
 
 isf = E.isf
+LABELS = {"talla_madre": "talla de la madre", "talla_padre": "talla del padre", "edad": "edad", "sexo": "sexo"}
 
 
 @dataclass(frozen=True)
@@ -96,6 +101,19 @@ def _moore_needs(sexo):
     return ("sentado",) if sexo == "M" else ("talla",)
 
 
+def _imc_oms(V, s, a):
+    return OMS.bmi_for_age(V["peso"], V["talla"], s, a)["z"]
+
+
+def _imc_oms_cat(z, s, a):
+    cat, lvl = OMS.who_category(z)
+    return (f"{cat} · percentil {OMS.percentile(z):.1f}".replace(".", ","), lvl)
+
+
+def _kr(V, s, a):
+    return KR.predict(V.get("talla"), V.get("peso"), V.get("talla_madre"), V.get("talla_padre"), s, a)
+
+
 def _ict(v, sexo, edad):
     return ("≥ 0,5: riesgo cardiometabólico aumentado", "riesgo") if v >= 0.5 else ("< 0,5", "ok")
 
@@ -128,6 +146,23 @@ NINOS = Perfil(
         Indicador("aphv_mirwald", "Edad estimada del PHV (Mirwald)", "Maduración", "años", 1,
                   ("peso", "talla", "sentado"), lambda V, s, a: a - mirwald(V, s, a), "Mirwald et al., 2002",
                   needs_age=True, edad=(8, 16), nota="Edad cronológica − offset de madurez."),
+        Indicador("imc", "Índice de masa corporal", "Crecimiento (OMS 2007)", "kg·m⁻²", 1, ("peso", "talla"),
+                  lambda V, s, a: V["peso"] / (V["talla"] / 100) ** 2, "Índice clásico"),
+        Indicador("imc_oms", "IMC para la edad (puntaje z, OMS 2007)", "Crecimiento (OMS 2007)", "z", 2,
+                  ("peso", "talla"), _imc_oms, "OMS 2007 (de Onis et al., 2007)",
+                  "Referencia internacional de 5 a 19 años (61–228 meses).", needs_age=True, interpreta=_imc_oms_cat,
+                  nota="LMS de las tablas oficiales; más allá de ±3 DE, el método restringido de la OMS. Categoría OMS: "
+                       "> +2 obesidad, > +1 sobrepeso, < −2 delgadez, < −3 delgadez severa. La categoría MINSAL "
+                       "queda pendiente: en la adolescencia usa el estadio de Tanner, que Anthropos no registra."),
+        Indicador("talla_adulta", "Talla adulta predicha (Khamis–Roche, tablas corregidas de 1995)", "Talla adulta",
+                  "cm", 1, ("talla", "peso"), lambda V, s, a: _kr(V, s, a)["talla_adulta"], "Khamis y Roche, 1994; 1995",
+                  "Niños sanos blancos de EE. UU. (Fels Longitudinal Study), 4 a 17,5 años.", needs_age=True,
+                  edad=(4, 17.5),
+                  nota="Usa la estatura y el peso actuales y la talla media de los padres biológicos. Desarrollado en "
+                       "población estadounidense: su precisión puede variar en otras poblaciones."),
+        Indicador("pct_talla_adulta", "Porcentaje de talla adulta predicha alcanzado", "Talla adulta", "%", 1,
+                  ("talla", "peso"), lambda V, s, a: _kr(V, s, a)["pct"], "Khamis y Roche, 1994; 1995",
+                  needs_age=True, edad=(4, 17.5), nota="100 × estatura actual / talla adulta predicha."),
         Indicador("cor", "Índice córmico", "Proporción", "%", 1, ("talla", "sentado"),
                   lambda V, s, a: V["sentado"] / V["talla"] * 100, "Índice clásico",
                   nota="Talla sentado / estatura × 100. Disminuye durante el estirón (las piernas crecen antes)."),
@@ -256,10 +291,12 @@ def evaluar(perfil: Perfil, V: dict, sexo: str, edad) -> list[dict]:
             miss.append("sexo")
         row = {"id": ind.id, "nombre": ind.nombre, "grupo": ind.grupo, "unidad": ind.unidad, "dec": ind.dec,
                "cita": ind.cita, "poblacion": ind.poblacion, "nota": ind.nota, "valor": None, "categoria": "",
-               "nivel": "", "alertas": [], "faltan": miss}
+               "nivel": "", "alertas": [], "faltan": miss, "motivo": ""}
         if not miss:
             try:
                 v = ind.fn(V, sexo, edad)
+            except (OMS.NoCalculable, KR.NoCalculable) as e:
+                v, row["motivo"] = None, str(e)
             except (ZeroDivisionError, TypeError, ValueError):
                 v = None
             if v is not None and isf(v):
@@ -270,6 +307,12 @@ def evaluar(perfil: Perfil, V: dict, sexo: str, edad) -> list[dict]:
                         row["categoria"], row["nivel"] = c
                 if ind.edad and isf(edad) and not (ind.edad[0] <= edad <= ind.edad[1]):
                     row["alertas"].append(f"Edad fuera del rango de validación ({ind.edad[0]}–{ind.edad[1]} años).")
+                if ind.id == "imc_oms" and abs(v) > 5:
+                    row["alertas"].append("|z| > 5: valor biológicamente improbable (OMS); revisa peso y estatura.")
+                if ind.id == "talla_adulta":
+                    for who, lab in (("madre", "Talla de la madre"), ("padre", "Talla del padre")):
+                        if V.get(f"origen_{who}") == "informada":
+                            row["alertas"].append(f"{lab} informada, no medida.")
                 if ind.id in ("lee", "smi") and isf(V.get("peso")) and _imc(V, sexo, edad) >= 30:
                     row["alertas"].append("Lee et al. se validó en adultos no obesos (IMC < 30).")
         out.append(row)

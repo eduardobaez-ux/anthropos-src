@@ -78,15 +78,17 @@ def test_web_profiles_match_python():
              ("adulto_mayor", dict(peso=68, talla=160, brel=28, tri=14, mmed=48, mus_p=18, pan=32.5, pan_p=12, cin=95), "F", 72),
              ("adulto_mayor", dict(peso=58, talla=170, brel=24, tri=6, mmed=44, mus_p=8, pan=30.5, pan_p=6, cin=84), "M", 85),
              ("adulto_mayor", dict(peso=95, talla=165, pan=38, cin=110), "M", 66)]
-    js = ("const A=require(process.argv[1]);let b='';process.stdin.on('data',d=>b+=d).on('end',()=>{"
+    js = ("const A=require(process.argv[1]);const fs=require('fs');A.REF.oms=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));"
+          "let b='';process.stdin.on('data',d=>b+=d).on('end',()=>{"
           "process.stdout.write(JSON.stringify(JSON.parse(b).map(c=>A.evaluarPerfil(A.PERFILES[c[0]],c[1],c[2],c[3]))));});")
-    out = json.loads(subprocess.run(["node", "-e", js, str(root / "web_src" / "engine.js")], input=json.dumps(cases),
+    out = json.loads(subprocess.run(["node", "-e", js, str(root / "web_src" / "engine.js"),
+                                     str(root / "pfk" / "assets" / "oms2007_imc.json")], input=json.dumps(cases),
                                     capture_output=True, text=True, check=True).stdout)
     for (pid, V, sx, age), w in zip(cases, out):
         p = P.evaluar(P.PERFILES[pid], V, sx, age)
         assert [r["id"] for r in p] == [r["id"] for r in w]
         for a, b in zip(p, w):
-            for k in ("categoria", "nivel", "alertas", "faltan", "nota", "cita"):
+            for k in ("categoria", "nivel", "alertas", "faltan", "nota", "cita", "motivo"):
                 assert a[k] == b[k], (pid, a["id"], k)
             assert (a["valor"] is None) == (b["valor"] is None), (pid, a["id"])
             if a["valor"] is not None:

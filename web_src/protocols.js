@@ -41,7 +41,7 @@ var PROTO = (function () {
 
   var SECTIONS_IND = { perfil: 'Perfil por edad (niños y jóvenes / adulto mayor)', kerr: 'Fraccionamiento en 5 componentes', indices: 'Índices', ecuaciones: 'Ecuaciones de % de grasa',
     otros: 'Otros modelos (Lee, 4 componentes)', soma: 'Somatotipo', phantom: 'Proporcionalidad Phantom', medidas: 'Medidas y ETM' };
-  var SECTIONS_CMP = { resumen: 'Resumen de cambios', mapa: 'Mapa corporal de pliegues y perímetros', paneles: 'Seguimiento por variable', kerr: 'Composición en 5 componentes',
+  var SECTIONS_CMP = { resumen: 'Resumen de cambios', crecimiento: 'Crecimiento: IMC para la edad (OMS 2007)', mapa: 'Mapa corporal de pliegues y perímetros', paneles: 'Seguimiento por variable', kerr: 'Composición en 5 componentes',
     pliegues: 'Pliegues sitio por sitio', soma: 'Somatotipo', phantom: 'Proporcionalidad Phantom', etm: 'ETM usado' };
 
   // 'ok' | 'parcial' | 'no' | 'sexo', y lo que falta
@@ -70,6 +70,7 @@ var PROTO = (function () {
       if (av.indexOf('kerr') >= 0) s.kerr = 1;
       if (vars.some(function (k) { return S8.indexOf(k) >= 0; })) s.pliegues = 1;
       if (vars.some(function (k) { return MAP_SITES.indexOf(k) >= 0; })) s.mapa = 1;
+      if (vars.indexOf('peso') >= 0 && vars.indexOf('talla') >= 0) s.crecimiento = 1;
       if (av.indexOf('soma') >= 0) s.soma = 1;
       if (av.indexOf('phantom') >= 0) s.phantom = 1;
       return Object.keys(SECTIONS_CMP).filter(function (k) { return s[k]; });
@@ -104,7 +105,7 @@ var PROTO = (function () {
       description: 'Composición en 5 componentes, somatotipo y Σ 8 pliegues para el seguimiento.' },
     { id: 'ninos', name: 'Niños y jóvenes: maduración, adiposidad y somatotipo', perfil: 'ninos', reps: 2, builtin: true,
       vars: inOrder(['peso', 'talla', 'sentado', 'tri', 'sub', 'supra', 'abd', 'mus_p', 'pan_p', 'brel', 'bflex', 'cin', 'pan', 'hum', 'fem']),
-      sectionsInd: ['perfil', 'indices', 'ecuaciones', 'soma', 'medidas'], sectionsCmp: ['resumen', 'mapa', 'paneles', 'pliegues', 'soma', 'etm'],
+      sectionsInd: ['perfil', 'indices', 'ecuaciones', 'soma', 'medidas'], sectionsCmp: ['resumen', 'crecimiento', 'mapa', 'paneles', 'pliegues', 'soma', 'etm'],
       description: 'Offset de madurez y edad del PHV (Mirwald; Moore), % grasa pediátrico (Slaughter), cintura/estatura, Σ pliegues y somatotipo. Registra la fecha de nacimiento.' },
     { id: 'adulto_mayor', name: 'Adulto mayor: estado nutricional y tamizaje de sarcopenia', perfil: 'adulto_mayor', reps: 2, builtin: true,
       vars: inOrder(['peso', 'talla', 'tri', 'sub', 'brel', 'cin', 'cad', 'mmed', 'mus_p', 'pan', 'pan_p']),

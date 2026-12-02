@@ -495,6 +495,39 @@ def bland_altman(Y, name="", unit="", title=None):
     return fig
 
 
+def bmi_for_age_chart(points, sex, title=None, height=420):
+    """IMC para la edad (OMS 2007, 5–19 años): líneas oficiales −3…+3 DE y las visitas.
+    points: [(edad_años, imc, etiqueta, color)]. Sin extrapolar fuera de 61–228 meses."""
+    from . import oms as O
+    ages, sd = O.curves(sex)
+    fig = go.Figure()
+    styles = {0: (INK, 2.2, "solid"), 1: (MUTED, 1.3, "dash"), -1: (MUTED, 1.3, "dash"), 2: (STATUS["warn"], 1.5, "solid"),
+              -2: (STATUS["warn"], 1.5, "solid"), 3: (STATUS["critical"], 1.5, "solid"), -3: (STATUS["critical"], 1.5, "solid")}
+    for k in sorted(sd):
+        col, w, dash = styles[k]
+        lab = "mediana" if k == 0 else f"{k:+d} DE".replace("-", "−")
+        fig.add_trace(go.Scatter(x=ages, y=sd[k], mode="lines", name=lab, line=dict(color=col, width=w, dash=dash),
+                                 hoverinfo="skip", showlegend=False))
+        fig.add_annotation(x=ages[-1], y=sd[k][-1], text=lab, showarrow=False, xanchor="left", xshift=4,
+                           font=dict(size=11, color=col))
+    pts = [p for p in points if p[1] is not None]
+    if pts:
+        fig.add_trace(go.Scatter(
+            x=[p[0] for p in pts], y=[p[1] for p in pts], mode="lines+markers+text", name="visitas",
+            line=dict(color=BLUE, width=1.5), text=[p[2] if i in (0, len(pts) - 1) else "" for i, p in enumerate(pts)],
+            textposition=["top left" if i == 0 and len(pts) > 1 else "top center" for i in range(len(pts))],
+            textfont=dict(size=11, color=INK),
+            marker=dict(size=10, color=[p[3] or BLUE for p in pts], line=dict(color=SURFACE, width=2)),
+            customdata=[[p[2], fmt(p[0], 1), fmt(p[1], 1)] for p in pts],
+            hovertemplate="%{customdata[0]}<br>edad %{customdata[1]} años<br>IMC %{customdata[2]} kg·m⁻²<extra></extra>",
+            showlegend=False))
+    _base_layout(fig, title, height=height, legend=False)
+    fig.update_xaxes(title_text="edad (años)", range=[5, 19.9], dtick=1, showgrid=True, gridcolor=GRID)
+    fig.update_yaxes(title_text="IMC (kg·m⁻²)", showgrid=True, gridcolor=GRID)
+    fig.update_layout(margin=dict(r=70))
+    return fig
+
+
 # =================================================================== exportación estática
 def export_figure(fig, path, scale=3, width=None, height=None):
     """Exporta a PNG/SVG/PDF según la extensión. Requiere kaleido + Chrome

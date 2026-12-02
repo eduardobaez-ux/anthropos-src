@@ -27,6 +27,14 @@
       <label>Nivel ISAK<select id="iNivel"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
       <label>Equipo<input id="iEquipo" type="text" placeholder="balanza, calibres, plicómetro, cinta"></label>
     </div>
+    <details id="pfPadres"><summary class="note">Niños y jóvenes: tallas de los padres biológicos (para la talla adulta predicha de Khamis–Roche)</summary>
+      <div class="form" style="margin-top:8px">
+        <label>Talla de la madre (cm)<input id="iTMadre" type="number" step="0.1" min="120" max="210"></label>
+        <label>Talla de la madre<select id="iTMadreO"><option value="">—</option><option value="medida">medida</option><option value="informada">informada</option></select></label>
+        <label>Talla del padre (cm)<input id="iTPadre" type="number" step="0.1" min="120" max="220"></label>
+        <label>Talla del padre<select id="iTPadreO"><option value="">—</option><option value="medida">medida</option><option value="informada">informada</option></select></label>
+      </div>
+    </details>
     <details id="bBox"><summary class="note">Institución, laboratorio y logotipo (aparecen en los reportes; se guardan en este navegador)</summary>
       <div class="form" style="margin-top:8px">
         <label>Laboratorio o unidad<input id="bLab" type="text" placeholder="por ejemplo: Laboratorio de Fisiología del Ejercicio"></label>
@@ -141,6 +149,7 @@
   <section class="card" id="secPerfil" hidden>
     <h2><span class="n">4</span><span id="pfTitle">Perfil por edad</span></h2>
     <p class="note" id="pfDesc"></p>
+    <div id="pfGrowth" hidden><div class="panelhead"><h3>IMC para la edad · OMS 2007 (5–19 años)</h3><button class="btn sm" data-png="pfGrowthE">PNG</button></div><div class="ech" role="img" id="pfGrowthE" style="height:360px" aria-label="IMC para la edad, OMS 2007"></div></div>
     <div id="pfMat"></div>
     <div class="tablewrap"><table class="res pft" id="pfTable"></table></div>
     <p class="note">Los puntos de corte orientan el tamizaje; no reemplazan la evaluación clínica. Si la edad está fuera del rango de validación de una ecuación, el valor se informa con una alerta.</p>
@@ -223,6 +232,12 @@
       <h3>Resumen de cambios</h3>
       <div class="tablewrap"><table class="res" id="cmpKTable"></table></div>
       <p class="note" id="cmpCmdNote">Δ total: última menos primera evaluación. <b>CMD95</b>: cambio mínimo detectable al 95 % = 1,96 · √2 · error de medida (error típico del estudio test-retest del evaluador o, si no hay, ETM de las réplicas propagado por Monte Carlo). Un cambio mayor que el CMD95 es <b>real</b>; uno menor no se distingue del error de medida.</p>
+      <div id="cmpGrowthBox" class="stack" hidden>
+        <div class="panelhead"><h3>Crecimiento: IMC para la edad (OMS 2007)</h3><button class="btn sm" data-png="cmpGrowthE">PNG</button></div>
+        <div class="ech" role="img" id="cmpGrowthE" style="height:400px" aria-label="IMC para la edad con las visitas"></div>
+        <div class="tablewrap"><table class="res pft" id="cmpGrowthT"></table></div>
+        <p class="note">Líneas oficiales de la OMS (mediana, ±1, ±2 y ±3 DE) para el sexo del evaluado, sin extrapolar fuera de 5–19 años. Puntaje z con el método LMS (restringido más allá de ±3 DE). Categoría OMS: &gt; +2 obesidad, &gt; +1 sobrepeso, &lt; −2 delgadez, &lt; −3 delgadez severa; la categoría MINSAL queda pendiente porque usa el estadio de Tanner.</p>
+      </div>
       <div id="cmpMapBox" class="stack">
         <div class="panelhead"><h3>Mapa corporal de pliegues y perímetros</h3><span class="seg" id="cmpMapRef"><button aria-pressed="true" data-r="prev">vs anterior</button><button aria-pressed="false" data-r="first">vs primera</button></span></div>
         <div id="cmpMap" class="stack"></div>
