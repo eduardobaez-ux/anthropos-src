@@ -112,3 +112,34 @@ def save_logo(data: bytes, name: str):
 def delete_logo():
     for old in (ROOT / "datos").glob("logo.*"):
         old.unlink()
+
+
+# ------------------------------------------------------------------ evaluadores y estudios de fiabilidad
+EVALUATORS = ROOT / "datos" / "evaluadores.json"
+
+
+def load_evaluators() -> list[dict]:
+    """Evaluadores: {id, nombre, nivel, cmd (bool), activo (id de estudio), estudios: [...]}."""
+    try:
+        out = json.loads(EVALUATORS.read_text(encoding="utf-8"))
+        return [e for e in out if isinstance(e, dict) and e.get("id")]
+    except (OSError, ValueError):
+        return []
+
+
+def save_evaluators(evs: list[dict]):
+    EVALUATORS.parent.mkdir(parents=True, exist_ok=True)
+    EVALUATORS.write_text(json.dumps(evs, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def active_study(ev: dict | None):
+    """Estudio activo de un evaluador (o el más reciente)."""
+    if not ev or not ev.get("estudios"):
+        return None
+    return next((s for s in ev["estudios"] if s.get("id") == ev.get("activo")), None) or \
+        sorted(ev["estudios"], key=lambda s: s.get("fecha", ""))[-1]
+
+
+def find_evaluator(evs: list[dict], name: str):
+    k = athlete_key(name)
+    return next((e for e in evs if athlete_key(e.get("nombre", "")) == k), None) if name else None

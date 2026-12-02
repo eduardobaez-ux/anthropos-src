@@ -134,12 +134,13 @@ def change_table(T: Tracking, keys=SUMMARY):
             chip = (f'<span class="chip real">{arrow} cambio real</span>' if real
                     else '<span class="chip err">≈ dentro del error</span>') if mdc else ""
             tail = (f'<td class="n"><b>{C.fmt(d, M.dec, True)}</b></td><td class="n">{C.fmt(dp, 1, True)} %</td>'
-                    f'<td class="n">±{C.fmt(mdc, M.dec)}</td><td>{chip}</td>')
+                    + (f'<td class="n">±{C.fmt(mdc, M.dec)}</td><td>{chip}</td>' if T.cmd_on else ""))
         else:
-            tail = "<td></td>" * 4
+            tail = "<td></td>" * (4 if T.cmd_on else 2)
         rows.append(f"<tr><td>{esc(M.label)}{' (' + esc(M.unit) + ')' if M.unit else ''}</td>{cells}{tail}</tr>")
     return (f'<table><thead><tr><th>Variable</th>{head}<th class="n">Δ total</th><th class="n">Δ %</th>'
-            f'<th class="n">CMD95</th><th>Interpretación</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+            + ('<th class="n">CMD95</th><th>Interpretación</th>' if T.cmd_on else "")
+            + f'</tr></thead><tbody>{"".join(rows)}</tbody></table>')
 
 
 def soma_table(T: Tracking):
@@ -174,8 +175,22 @@ def tem_source_table(T: Tracking):
             rows.append(f'<tr><td>{esc(r["variable"])}</td><td class="n">{C.fmt(r["etm_pct"], 2)} %</td>'
                         f'<td class="n">≤ {C.fmt(r["tolerancia"], 1)} %</td><td>{esc(r["fuente"])}</td>'
                         f'<td>{"<span class=\"chip warn\">supera la tolerancia</span>" if over else ""}</td></tr>')
-    return ('<table><thead><tr><th>Variable</th><th class="n">ETM usado</th><th class="n">Tolerancia ISAK</th>'
-            f'<th>Fuente del ETM</th><th></th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+    return ('<table><thead><tr><th>Variable</th><th class="n">Error usado</th><th class="n">Tolerancia ISAK</th>'
+            f'<th>Fuente</th><th></th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+
+
+def mdc_source_table(T: Tracking):
+    rows = []
+    for m in METRICS:
+        mdc = T.mdc.get(m.key)
+        if mdc is None or math.isnan(mdc) or m.key not in T.values or T.values[m.key].notna().sum() < 1:
+            continue
+        rows.append(f'<tr><td>{esc(m.label)}{" (" + esc(m.unit) + ")" if m.unit else ""}</td>'
+                    f'<td class="n">±{C.fmt(mdc, m.dec)}</td><td>{esc((T.mdc_src or {}).get(m.key, ""))}</td></tr>')
+    if not rows:
+        return ""
+    return ('<h3>CMD95 de las variables derivadas</h3><table><thead><tr><th>Variable</th><th class="n">CMD95</th>'
+            f'<th>Origen</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
 
 
 class _Num:
@@ -249,21 +264,25 @@ def _comparative_report(T: Tracking, opt: Options | None = None, notes="", brand
         d = v.iloc[-1] - v.iloc[0]
         mdc = T.mdc.get(k)
         real = mdc is not None and not math.isnan(mdc) and abs(d) > mdc
+        verdict = (" · " + ("cambio real" if real else "dentro del error")) if T.cmd_on else ""
         kp.append(f'<div class="kpi" style="--c:{col}"><span>{esc(M.label)}{" (" + M.unit + ")" if M.unit else ""}</span>'
-                  f'<b>{C.fmt(v.iloc[-1], M.dec)}</b><i>Δ {C.fmt(d, M.dec, True)} · '
-                  f'{"cambio real" if real else "dentro del error"}</i></div>')
+                  f'<b>{C.fmt(v.iloc[-1], M.dec)}</b><i>Δ {C.fmt(d, M.dec, True)}{verdict}</i></div>')
     b.append(f'<div class="kpis">{"".join(kp)}</div>')
 
     if "resumen" in sections:
-        b.append(N.h2("Resumen de cambios", pb=False) +
-                 '<p class="note">Δ total: última menos primera evaluación. CMD95: cambio mínimo detectable al 95 % '
-                 '(1,96 · √2 · ETM propagado a cada variable). Un cambio mayor que el CMD95 se interpreta como real; '
-                 'uno menor no se distingue del error de medida.</p>' + change_table(T, [m.key for m in METRICS]) + "</section>")
+        note = ('Δ total: última menos primera evaluación. CMD95: cambio mínimo detectable al 95 % '
+                '(1,96 · √2 · error de medida de cada variable). Un cambio mayor que el CMD95 se interpreta como real; '
+                'uno menor no se distingue del error de medida.' if T.cmd_on else
+                'Δ total: última menos primera evaluación. El evaluador desactivó el cambio mínimo detectable: '
+                'las diferencias se muestran sin interpretar frente al error de medida.')
+        b.append(N.h2("Resumen de cambios", pb=False) + f'<p class="note">{note}</p>'
+                 + change_table(T, [m.key for m in METRICS]) + "</section>")
 
     if "paneles" in sections:
         b.append(N.h2("Seguimiento por variable") +
-                 '<p class="note">Cada panel tiene su propia escala. La banda gris marca la 1.ª evaluación ± CMD95: '
-                 'un punto fuera de la banda se aleja de la línea base más de lo que explica el error de medida.</p>')
+                 '<p class="note">Cada panel tiene su propia escala.' +
+                 (' La banda gris marca la 1.ª evaluación ± CMD95: un punto fuera de la banda se aleja de la línea '
+                  'base más de lo que explica el error de medida.' if T.cmd_on else '') + '</p>')
         for name, ks in PANELS:
             ks = [k for k in ks if k in T.values and T.values[k].notna().sum() >= 2]
             if ks:
@@ -300,12 +319,16 @@ def _comparative_report(T: Tracking, opt: Options | None = None, notes="", brand
                  '<p class="note">z = (v · (170,18 / estatura)^d − P) / s. Franja sombreada: ±1 z.</p>'
                  + _fig(C.phantom_profile(series, groups=["pl", "pe", "di"])) + "</section>")
 
-    if "etm" in sections:
-        b.append(N.h2("Error técnico de medición usado") +
-                 '<p class="note">El ETM de cada variable se toma, en este orden, del estudio de fiabilidad ingresado, '
-                 'de las réplicas M1–M3 de estas evaluaciones (DE intrasujeto agrupada) o de la tolerancia ISAK '
-                 f'(nivel {"1" if opt.tol_level == "n1" else "2–4"}). Se propaga a las variables derivadas por '
-                 'simulación de Monte Carlo.</p>' + tem_source_table(T) + "</section>")
+    if "etm" in sections and T.cmd_on:
+        b.append(N.h2("Error de medida usado") +
+                 '<p class="note">El error de cada variable se toma, en este orden: del <b>error típico</b> (Hopkins, '
+                 '2000) del estudio test-retest del evaluador; de un ETM ingresado a mano; de las réplicas M1–M3 de '
+                 'estas evaluaciones (DE intrasujeto agrupada); de un valor por defecto (medidas básicas) o de la '
+                 f'tolerancia ISAK (nivel {"1" if opt.tol_level == "n1" else "2–4"}). Para las variables derivadas, '
+                 'si el estudio test-retest las incluye se usa su error típico directo; si no, el error se propaga '
+                 'por simulación de Monte Carlo.</p>'
+                 + (f'<p class="note"><b>Estudio de fiabilidad:</b> {esc(T.rel_label)}</p>' if T.rel_label else '')
+                 + tem_source_table(T) + mdc_source_table(T) + "</section>")
     b.append(_notes_block(N, notes, note_lines))
     return _page(f"Informe comparativo · {last.name}", "".join(b), brand)
 
@@ -449,3 +472,104 @@ def html_to_pdf(html_text: str, pdf_path) -> Path:
                         "--virtual-time-budget=15000", f"--print-to-pdf={pdf_path}", src.as_uri()],
                        check=True, capture_output=True, timeout=180)
     return pdf_path
+
+
+# =================================================================== CERTIFICADO DE FIABILIDAD
+def reliability_report(*a, **k) -> str:
+    with C.use_theme("light"):
+        return _reliability_report(*a, **k)
+
+
+def _reliability_report(evaluator: dict, study: dict, res: dict, brand=None, tol_level="n2"):
+    """Informe del estudio test-retest de un evaluador: error típico (Hopkins) y CMD95 por variable."""
+    from .reliability import GOOD_N
+    from .tracking import METRIC as MT
+    brand = brand or {}
+    logo = f'<img src="{brand["logo"]}" style="max-height:56px;margin-bottom:6px">' if brand.get("logo") else ""
+    n, k = res["n"], res["k"]
+    head = (f'<header><div>{logo}<div class="kicker">{_MARK}Fiabilidad del evaluador</div>'
+            f'<h1>Estudio test-retest</h1><div class="who"><b>{esc(evaluator.get("nombre", ""))}</b>'
+            f'{" · ISAK " + esc(evaluator.get("nivel")) if evaluator.get("nivel") else ""}</div></div>'
+            f'<div class="meta">Fecha del estudio: <b>{esc(study.get("fecha", "—"))}</b><br>'
+            f'{n} sujetos · {k} días{" · " + esc(study.get("intervalo")) if study.get("intervalo") else ""}'
+            f'<br>{esc(brand.get("lab", ""))}</div></header>')
+    b = [head]
+    if n < GOOD_N:
+        b.append(f'<div class="alerts"><b>Estimación preliminar.</b> Con {n} sujetos el intervalo de confianza del error '
+                 f'típico es amplio; se recomienda ampliar el estudio a 10–20 sujetos o más.</div>')
+    if study.get("descripcion"):
+        b.append(f'<p class="note">{esc(study["descripcion"])}</p>')
+    N = _Num()
+    b.append(N.h2("Método", pb=False) +
+             '<p class="note">Cada sujeto se midió en días distintos; por día se usó el valor final de las réplicas. '
+             'Error típico (TE): DE residual del ANOVA sujeto × día; con 2 días, TE = DE(día 2 − día 1)/√2 '
+             '(Hopkins, 2000). A diferencia del ETM de ISAK, no incluye el cambio sistemático entre días, que se informa '
+             'como sesgo. En pliegues y sumatorias el TE se expresa como coeficiente de variación (cálculo sobre '
+             'logaritmos). IC 90 % del TE por χ²; IC 95 % del sesgo por t. CCI(3,1) de consistencia. '
+             'CMD95 = 1,96 · √2 · TE: el cambio mínimo que, entre dos evaluaciones de este evaluador, supera el error '
+             'de medida con 95 % de confianza.</p></section>')
+
+    def rows_for(items, label_of, unit_of, dec_of, tol=True):
+        out = []
+        for key, r in items:
+            unit, dec = unit_of(key), dec_of(key)
+            pct_lo_hi = ((r["cv_lo"], r["cv_hi"]) if r["log"] else
+                         (r["te_lo"] / r["media"] * 100, r["te_hi"] / r["media"] * 100) if r["media"] else (None, None))
+            flags = []
+            if tol and r.get("supera_tol"):
+                flags.append('<span class="chip warn">supera la tolerancia</span>')
+            if r["sesgo_relevante"]:
+                flags.append('<span class="chip warn">sesgo entre días</span>')
+            out.append(
+                f'<tr><td>{esc(label_of(key))}</td><td class="n">{r["n"]}</td>'
+                f'<td class="n">{C.fmt(r["media"], dec)}</td>'
+                f'<td class="n">{C.fmt(r["te"], dec + 1)} {esc(unit)}</td>'
+                f'<td class="n"><b>{C.fmt(r["pct"], 2)} %</b>{" ᴸ" if r["log"] else ""}<br>'
+                f'<span style="color:var(--muted);font-size:11px">{C.fmt(pct_lo_hi[0], 2)}–{C.fmt(pct_lo_hi[1], 2)}</span></td>'
+                + (f'<td class="n">≤ {C.fmt(r["tol"], 1)} %</td>' if tol else "")
+                + f'<td class="n">{C.fmt(r["sesgo"], dec + 1, True)}<br><span style="color:var(--muted);font-size:11px">'
+                f'{C.fmt(r["sesgo_lo"], dec + 1, True)} a {C.fmt(r["sesgo_hi"], dec + 1, True)}</span></td>'
+                f'<td class="n">{C.fmt(r["icc"], 3)}</td>'
+                f'<td class="n"><b>±{C.fmt(r["cmd"], dec + 1)}</b> {esc(unit)}<br><span style="color:var(--muted);'
+                f'font-size:11px">±{C.fmt(r["cmd_pct"], 1)} %</span></td><td>{" ".join(flags)}</td></tr>')
+        return out
+
+    th = lambda tol: ('<table><thead><tr><th>Variable</th><th class="n">n</th><th class="n">Media</th>'  # noqa: E731
+                      '<th class="n">TE</th><th class="n">TE % (IC 90 %)</th>'
+                      + ('<th class="n">Tolerancia ISAK</th>' if tol else '')
+                      + '<th class="n">Sesgo (IC 95 %)</th><th class="n">CCI</th><th class="n">CMD95</th><th></th>'
+                      '</tr></thead><tbody>')
+    raw = res["raw"]
+    body = []
+    for g in GROUPS:
+        items = [(k_, raw[k_]) for k_, *_ in g["vars"] if k_ in raw]
+        if items:
+            body.append(f'<tr class="grp"><td colspan="10">{esc(g["name"])}</td></tr>')
+            body += rows_for(items, lambda x: VAR[x].name, lambda x: VAR[x].unit, lambda x: 1 if VAR[x].unit == "kg" else 1)
+    if body:
+        b.append(N.h2("Error típico por variable medida", pb=False)
+                 + '<p class="note">ᴸ: TE % como coeficiente de variación (logaritmos). El IC 90 % del TE % aparece bajo el valor.</p>'
+                 + th(True) + "".join(body) + "</tbody></table>"
+                 + _fig(C.te_forest(raw, title="Error típico (%) frente a la tolerancia ISAK")) + "</section>")
+    der = [(m, r) for m, r in res["derived"].items()]
+    if der:
+        b.append(N.h2("Error típico de las variables derivadas") +
+                 '<p class="note">Calculado directamente sobre cada resultado (no propagado). Estos CMD95 son los que '
+                 'Anthropos usa en el seguimiento cuando la evaluación es de este evaluador.</p>'
+                 + th(False) + "".join(rows_for(der, lambda x: MT[x].label, lambda x: MT[x].unit, lambda x: MT[x].dec, tol=False))
+                 + "</tbody></table></section>")
+    subs = [s for s in study.get("sujetos", []) if len(s.get("dias") or []) >= 2]
+    figs = []
+    for key in ("tri", "sub", "abd", "mus_p", "brel", "cin", "peso"):
+        if key in raw:
+            Y = [[(d or {}).get(key) for d in s["dias"][:2]] for s in subs]
+            f = C.bland_altman([y for y in Y if None not in y], VAR[key].name, VAR[key].unit)
+            if f:
+                figs.append(_fig(f))
+        if len(figs) == 4:
+            break
+    if figs:
+        b.append(N.h2("Concordancia entre días (Bland-Altman)") + '<div class="grid2">' + "".join(figs) + "</div></section>")
+    b.append('<p class="note">Referencias: Hopkins WG (2000). Measures of reliability in sports medicine and science. '
+             'Sports Med 30(1):1-15. Perini TA et al. (2005). Rev Bras Med Esporte 11(1):81-85.</p>')
+    return _page(f"Fiabilidad · {evaluator.get('nombre', '')}", "".join(b), brand)

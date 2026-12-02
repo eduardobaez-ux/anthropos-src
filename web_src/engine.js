@@ -347,13 +347,61 @@ const ANTRO = (function () {
     return out;
   }
   const Z95 = 1.959964, BASIC_DEFAULT = { peso: 0.2, talla: 0.2, sentado: 0.3, env: 0.3 };
-  // ETM % por variable: estudio de fiabilidad → réplicas de las evaluaciones → valor por defecto → tolerancia ISAK
-  function temTable(Ms, tolLevel, userTem) {
-    const out = {};
+  // ---------- fiabilidad test-retest: error típico de Hopkins (2000) ----------
+  // TE = DE residual del ANOVA sujeto × día (con 2 días = DE(d)/√2); no incluye el sesgo entre días.
+  function lgamma(x) { const c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+    let y = x, t = x + 5.5; t -= (x + 0.5) * Math.log(t); let s = 1.000000000190015; for (let j = 0; j < 6; j++) s += c[j] / ++y; return -t + Math.log(2.5066282746310005 * s / x); }
+  function gammp(a, x) {
+    if (x <= 0) return 0; const gln = lgamma(a);
+    if (x < a + 1) { let ap = a, s = 1 / a, d = 1 / a; for (let i = 0; i < 500; i++) { ap++; d *= x / ap; s += d; if (Math.abs(d) < Math.abs(s) * 1e-14) break; } return s * Math.exp(-x + a * Math.log(x) - gln); }
+    let b = x + 1 - a, c = 1e300, d = 1 / b, h = d;
+    for (let i = 1; i < 500; i++) { const an = -i * (i - a); b += 2; d = an * d + b; if (Math.abs(d) < 1e-300) d = 1e-300; c = b + an / c; if (Math.abs(c) < 1e-300) c = 1e-300; d = 1 / d; h *= d * c; if (Math.abs(d * c - 1) < 1e-14) break; }
+    return 1 - Math.exp(-x + a * Math.log(x) - gln) * h;
+  }
+  function chi2q(p, df) { let lo = 0, hi = Math.max(10, df * 10); for (let i = 0; i < 200; i++) { const m = (lo + hi) / 2; if (gammp(df / 2, m / 2) < p) lo = m; else hi = m; } return (lo + hi) / 2; }
+  function tq975(df) { const z = Z95; return z + (z ** 3 + z) / (4 * df) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * df ** 2) + (3 * z ** 7 + 19 * z ** 5 + 17 * z ** 3 - 15 * z) / (384 * df ** 3); }
+  function anova2(Y) {
+    const n = Y.length, k = Y[0].length; let gm = 0; Y.forEach(r => r.forEach(x => { gm += x; })); gm /= n * k;
+    const sm = Y.map(r => r.reduce((a, x) => a + x, 0) / k), tm = []; for (let j = 0; j < k; j++) tm.push(Y.reduce((a, r) => a + r[j], 0) / n);
+    let sse = 0; for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) sse += (Y[i][j] - sm[i] - tm[j] + gm) ** 2;
+    const sss = k * sm.reduce((a, m) => a + (m - gm) ** 2, 0), dfe = (n - 1) * (k - 1);
+    return { gm, tm, mse: sse / dfe, mss: sss / (n - 1), dfe };
+  }
+  const MIN_N = 5, GOOD_N = 10, LOG_DERIVED = { s6: 1, s8: 1, adip_kg: 1, iam: 1 };
+  function typicalError(Yin, log) {
+    let Y = Yin.filter(r => r && r.length >= 2 && r.every(isF));
+    if (Y.length < 3) return null;
+    const k = Math.min(...Y.map(r => r.length)); Y = Y.map(r => r.slice(0, k)); const n = Y.length;
+    const a = anova2(Y), te = Math.sqrt(a.mse), lo = te * Math.sqrt(a.dfe / chi2q(0.95, a.dfe)), hi = te * Math.sqrt(a.dfe / chi2q(0.05, a.dfe));
+    const icc = a.mss + (k - 1) * a.mse > 0 ? (a.mss - a.mse) / (a.mss + (k - 1) * a.mse) : null;
+    const d = Y.map(r => r[k - 1] - r[0]), md = d.reduce((s, x) => s + x, 0) / n, sdd = Math.sqrt(d.reduce((s, x) => s + (x - md) ** 2, 0) / (n - 1)), half = tq975(n - 1) * sdd / Math.sqrt(n);
+    const temIsak = k === 2 ? Math.sqrt(d.reduce((s, x) => s + x * x, 0) / (2 * n)) : null;
+    let cv = null, cvLo = null, cvHi = null;
+    if (Y.every(r => r.every(x => x > 0))) { const tl = Math.sqrt(anova2(Y.map(r => r.map(Math.log))).mse), f = v => 100 * (Math.exp(v) - 1);
+      cv = f(tl); cvLo = f(tl * Math.sqrt(a.dfe / chi2q(0.95, a.dfe))); cvHi = f(tl * Math.sqrt(a.dfe / chi2q(0.05, a.dfe))); }
+    const tePct = a.gm ? te / a.gm * 100 : null, useLog = !!(log && cv != null), pct = useLog ? cv : tePct;
+    return { n, k, media: a.gm, te, teLo: lo, teHi: hi, tePct, cv, cvLo, cvHi, log: useLog, pct,
+      pctLo: useLog ? cvLo : (a.gm ? lo / a.gm * 100 : null), pctHi: useLog ? cvHi : (a.gm ? hi / a.gm * 100 : null),
+      sesgo: md, sesgoLo: md - half, sesgoHi: md + half, icc, temIsak, cmd: Z95 * Math.SQRT2 * te, cmdPct: pct != null ? Z95 * Math.SQRT2 * pct : null,
+      sesgoRel: (md - half > 0 || md + half < 0) && Math.abs(md) > 0.5 * te, prelim: n < GOOD_N };
+  }
+  // estudio: {sujetos:[{id, sexo, edad, dias:[{clave:valor}, …]}]}
+  function analyzeStudy(study, tolLevel, ajustar) {
+    const subs = (study.sujetos || []).filter(s => (s.dias || []).length >= 2), raw = {}, derived = {};
+    Object.keys(VAR).forEach(k => { const r = typicalError(subs.map(s => s.dias.map(d => d ? d[k] : null)), VAR[k].group === 'pl');
+      if (r) { r.tol = TOL[tolLevel || 'n2'][VAR[k].tol]; r.overTol = r.pct != null && r.pct > r.tol; raw[k] = r; } });
+    const per = subs.map(s => s.dias.map(d => s.sexo ? outcomes(Object.assign({}, d), s.sexo, s.edad, ajustar) : {}));
+    METRICS.forEach(m => { const r = typicalError(per.map(days => days.map(o => o[m.key])), !!LOG_DERIVED[m.key]); if (r) derived[m.key] = r; });
+    return { n: subs.length, k: subs.reduce((a, s) => Math.max(a, s.dias.length), 0), raw, derived };
+  }
+  // ETM % por variable: estudio test-retest → ETM manual → réplicas de las evaluaciones → valor por defecto → tolerancia ISAK
+  function temTable(Ms, tolLevel, userTem, rel) {
+    const out = {}, rr = (rel && rel.raw) || {}, rl = (rel && rel.label) || 'estudio test-retest';
     Object.keys(VAR).forEach(k => {
       const g = temGroup(Ms.map(M => (M && M[k]) || []));
       let pct, src;
-      if (userTem && isF(userTem[k])) { pct = userTem[k]; src = 'estudio de fiabilidad'; }
+      if (rr[k] && isF(rr[k].pct) && rr[k].n >= MIN_N) { pct = rr[k].pct; src = rl + (rr[k].log ? ' (CV log)' : ''); }
+      else if (userTem && isF(userTem[k])) { pct = userTem[k]; src = 'ETM manual (réplicas intrasesión)'; }
       else if (g && g.n >= 2 && isF(g.temPct)) { pct = g.temPct; src = `réplicas M1–M3 (${g.n} sesiones)`; }
       else if (BASIC_DEFAULT[k]) { pct = BASIC_DEFAULT[k]; src = 'valor por defecto'; }
       else { pct = TOL[tolLevel || 'n2'][VAR[k].tol]; src = 'tolerancia ISAK'; }
@@ -364,16 +412,20 @@ const ANTRO = (function () {
   // evals: [{V, M, sexo, edad}] en orden cronológico → valores, CMD95 por métrica
   function tracking(evals, opt) {
     opt = opt || {};
-    const tt = temTable(evals.map(e => e.M), opt.tol, opt.userTem), tem = {};
+    const tt = temTable(evals.map(e => e.M), opt.tol, opt.userTem, opt.rel), tem = {};
     Object.keys(tt).forEach(k => { tem[k] = tt[k].pct; });
     const values = evals.map(e => outcomes(e.V, e.sexo, e.edad, opt.ajustar));
+    const cmdOn = opt.cmdOn !== false, mdc = {}, mdcSrc = {};
+    if (!cmdOn) { METRICS.forEach(m => { mdc[m.key] = null; }); return { values, mdc, mdcSrc, tem: tt, cmdOn, relLabel: '' }; }
     const props = evals.map((e, i) => propagate(e.V, e.sexo, e.edad, tem, opt.ajustar, opt.n || 800, 7 + i));
-    const mdc = {};
-    METRICS.forEach(m => { const v = props.map(p => p[m.key]).filter(isF); mdc[m.key] = v.length ? Z95 * Math.SQRT2 * v.reduce((s, x) => s + x, 0) / v.length : null; });
-    return { values, mdc, tem: tt };
+    METRICS.forEach(m => { const v = props.map(p => p[m.key]).filter(isF); mdc[m.key] = v.length ? Z95 * Math.SQRT2 * v.reduce((s, x) => s + x, 0) / v.length : null; if (mdc[m.key] != null) mdcSrc[m.key] = 'propagado (Monte Carlo)'; });
+    const der = (opt.rel && opt.rel.derived) || {};
+    Object.keys(der).forEach(k => { const r = der[k], vs = values.map(o => o[k]).filter(isF); if (!vs.length || r.n < MIN_N) return;
+      mdc[k] = r.log && isF(r.pct) ? Z95 * Math.SQRT2 * r.pct / 100 * vs.reduce((s, x) => s + x, 0) / vs.length : r.cmd; mdcSrc[k] = 'error típico directo del estudio test-retest'; });
+    return { values, mdc, mdcSrc, tem: tt, cmdOn, relLabel: (opt.rel && opt.rel.label) || '' };
   }
 
-  return { METRICS, outcomes, propagate, temTable, tracking, validate, Z95, GROUPS, VAR, TOL, finalValue, replicate, temGroup, ageOf, bsa, kerr, somatotype, somaFrom, classify, sdd, sad, phantom, twoComp, EQS, leeSMM, fourComp, indices, siri, brozek, isF, KERR_NEEDS, SOMA_NEEDS };
+  return { METRICS, outcomes, propagate, temTable, tracking, typicalError, analyzeStudy, chi2q, MIN_N, GOOD_N, validate, Z95, GROUPS, VAR, TOL, finalValue, replicate, temGroup, ageOf, bsa, kerr, somatotype, somaFrom, classify, sdd, sad, phantom, twoComp, EQS, leeSMM, fourComp, indices, siri, brozek, isF, KERR_NEEDS, SOMA_NEEDS };
 })();
 
 

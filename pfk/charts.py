@@ -340,7 +340,8 @@ def skinfold_dumbbell(T: Tracking, title=None):
             if k not in rc.index:
                 continue
             r = rc.loc[k]
-            txt = f"Δ {fmt(r['delta'], 1, True)} mm" + (" · <b>real</b>" if r["real"] else f" · ±{fmt(r['cmd95'], 1)}")
+            txt = f"Δ {fmt(r['delta'], 1, True)} mm" + ("" if r["real"] is None else
+                                                       " · <b>real</b>" if r["real"] else f" · ±{fmt(r['cmd95'], 1)}")
             fig.add_annotation(x=xmax, y=VAR[k].name, text=txt, showarrow=False, xanchor="left", xshift=18,
                                font=dict(size=11.5, color=INK if r["real"] else MUTED))
     _base_layout(fig, title, height=60 + 44 * len(keys) + 80)
@@ -427,6 +428,70 @@ def tem_bars(rep, tol_level="n2", title=None):
     fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(color=INK))
     fig.update_xaxes(title_text="ETM %", showgrid=True, gridcolor=GRID, range=[0, max(vals + tols) * 1.3])
     fig.update_layout(margin=dict(l=200), bargap=0.4)
+    return fig
+
+
+def te_forest(raw: dict, title=None):
+    """Error típico (%) por variable con su IC 90 %, frente a la tolerancia ISAK (estudio test-retest)."""
+    keys = [k for k in VAR if k in raw and raw[k].get("pct") is not None]
+    if not keys:
+        return None
+    def lims(r):
+        if r["log"]:
+            return r["cv_lo"], r["cv_hi"]
+        m = r["media"] or 1
+        return r["te_lo"] / m * 100, r["te_hi"] / m * 100
+    names = [VAR[k].name for k in keys]
+    vals = [raw[k]["pct"] for k in keys]
+    lo_hi = [lims(raw[k]) for k in keys]
+    tols = [raw[k]["tol"] for k in keys]
+    over = [raw[k]["supera_tol"] for k in keys]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=tols, y=names, mode="markers", name="tolerancia ISAK",
+                             marker=dict(symbol="line-ns", size=16, line=dict(color=MUTED, width=3)),
+                             hovertemplate="tolerancia %{x:.1f} %<extra></extra>"))
+    fig.add_trace(go.Scatter(
+        x=vals, y=names, mode="markers", name="error típico % (IC 90 %)",
+        marker=dict(size=10, color=[STATUS["critical"] if o else BLUE for o in over], line=dict(color=SURFACE, width=2)),
+        error_x=dict(type="data", symmetric=False, array=[h - v for v, (_, h) in zip(vals, lo_hi)],
+                     arrayminus=[v - l_ for v, (l_, _) in zip(vals, lo_hi)], color=MUTED, thickness=1.5, width=0),
+        customdata=[[raw[k]["n"], raw[k]["te"], VAR[k].unit, "CV (log)" if raw[k]["log"] else "TE / media"] for k in keys],
+        hovertemplate="<b>%{y}</b><br>%{x:.2f} % (%{customdata[3]})<br>TE = %{customdata[1]:.3f} %{customdata[2]}"
+                      "<br>n = %{customdata[0]}<extra></extra>"))
+    _base_layout(fig, title, height=max(260, 26 * len(keys) + 120))
+    fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(color=INK))
+    hi = max([h for _, h in lo_hi] + tols)
+    fig.update_xaxes(title_text="error típico (% del valor)", showgrid=True, gridcolor=GRID, range=[0, hi * 1.15],
+                     rangemode="tozero")
+    fig.update_layout(margin=dict(l=200, t=95 if title else 40), legend=dict(y=1.0, yanchor="bottom"))
+    return fig
+
+
+def bland_altman(Y, name="", unit="", title=None):
+    """Diferencia (día 2 − día 1) frente a la media de ambos días, con sesgo y límites de acuerdo."""
+    Y = [r for r in Y if r and len(r) >= 2 and all(isinstance(x, (int, float)) and not math.isnan(x) for x in r[:2])]
+    if len(Y) < 3:
+        return None
+    m = [(a + b) / 2 for a, b, *_ in Y]
+    d = [b - a for a, b, *_ in Y]
+    md = float(np.mean(d))
+    sd = float(np.std(d, ddof=1))
+    fig = go.Figure()
+    x0, x1 = min(m), max(m)
+    pad = (x1 - x0) * 0.08 or 1
+    for y, dash, lab in [(md, "solid", f"sesgo {fmt(md, 2, True)}"), (md + 1.96 * sd, "dot", f"+1,96 DE {fmt(md + 1.96 * sd, 2, True)}"),
+                         (md - 1.96 * sd, "dot", f"−1,96 DE {fmt(md - 1.96 * sd, 2, True)}")]:
+        fig.add_shape(type="line", x0=x0 - pad, x1=x1 + pad, y0=y, y1=y, line=dict(color=MUTED, width=1.5, dash=dash))
+        fig.add_annotation(x=x1 + pad, y=y, text=lab, showarrow=False, xanchor="right", yanchor="bottom",
+                           font=dict(size=11, color=MUTED))
+    fig.add_shape(type="line", x0=x0 - pad, x1=x1 + pad, y0=0, y1=0, line=dict(color=GRID, width=1))
+    fig.add_trace(go.Scatter(x=m, y=d, mode="markers", name=name,
+                             marker=dict(size=9, color=BLUE, line=dict(color=SURFACE, width=2)),
+                             hovertemplate=f"media %{{x:.2f}} {unit}<br>Δ %{{y:+.2f}} {unit}<extra></extra>"))
+    _base_layout(fig, title or f"{name}: Bland-Altman", height=320)
+    fig.update_xaxes(title_text=f"media de los dos días ({unit})", showgrid=True, gridcolor=GRID)
+    fig.update_yaxes(title_text=f"día 2 − día 1 ({unit})", showgrid=True, gridcolor=GRID)
+    fig.update_layout(showlegend=False)
     return fig
 
 

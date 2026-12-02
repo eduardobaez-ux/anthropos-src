@@ -11,11 +11,14 @@ Cambio mínimo detectable al 95 % (CMD95) = 1,96 × √2 × ETM.
 Un cambio entre dos evaluaciones mayor que el CMD95 se considera real (supera el error
 de medida); si no, queda «dentro del error».
 
-Fuente del ETM por variable (en orden):
-  1. ETM ingresado por el usuario (estudio de fiabilidad intraevaluador), en %;
-  2. ETM agrupado de las réplicas M1–M3 de las evaluaciones cargadas (≥ 2 sujetos/sesiones con réplica);
-  3. masa corporal, estatura, talla sentado y envergadura: valor por defecto (0,2–0,3 %);
-  4. resto: tolerancia ISAK del nivel elegido (pliegues 5 %, otras 1 % en niveles 2–4) — conservador.
+Fuente del error por variable (en orden):
+  1. error típico de Hopkins del estudio test-retest del evaluador (pfk.reliability);
+     si el estudio permite calcular la métrica derivada (Σ6, masa muscular…), su CMD se toma
+     directamente de ese error típico, sin propagar;
+  2. ETM ingresado a mano por el usuario, en %;
+  3. ETM agrupado de las réplicas M1–M3 de las evaluaciones cargadas (≥ 2 sujetos/sesiones con réplica);
+  4. masa corporal, estatura, talla sentado y envergadura: valor por defecto (0,2–0,3 %);
+  5. resto: tolerancia ISAK del nivel elegido (pliegues 5 %, otras 1 % en niveles 2–4) — conservador.
 """
 from __future__ import annotations
 
@@ -114,14 +117,21 @@ def outcomes(V, sex, age, opt: Options):
 BASIC_DEFAULT = {"peso": 0.2, "talla": 0.2, "sentado": 0.3, "env": 0.3}
 
 
-def tem_table(evals: list[Evaluation], tol_level="n2", user_tem_pct: dict | None = None) -> pd.DataFrame:
-    """ETM (%) por variable bruta y su fuente."""
+def tem_table(evals: list[Evaluation], tol_level="n2", user_tem_pct: dict | None = None,
+              reliability: dict | None = None) -> pd.DataFrame:
+    """Error (%) por variable bruta y su fuente. reliability: {"raw": {...}, "label": str} de
+    pfk.reliability.analyze."""
     user_tem_pct = user_tem_pct or {}
+    rel_raw = (reliability or {}).get("raw") or {}
+    rel_label = (reliability or {}).get("label") or "estudio test-retest"
     rows = []
     for k in ALL_KEYS:
         reps = [ev.M.get(k) or [] for ev in evals]
         g = E.tem_group(reps)
-        if k in user_tem_pct and user_tem_pct[k]:
+        r = rel_raw.get(k)
+        if r and r.get("pct") is not None and r["n"] >= 5:
+            pct, src = float(r["pct"]), rel_label + (" (CV log)" if r.get("log") else "")
+        elif k in user_tem_pct and user_tem_pct[k]:
             pct, src = float(user_tem_pct[k]), "estudio de fiabilidad"
         elif g and g["n"] >= 2 and g["temPct"] is not None:
             pct, src = g["temPct"], f"réplicas M1–M3 ({g['n']} sesiones)"
@@ -160,9 +170,12 @@ class Tracking:
     evals: list
     values: pd.DataFrame      # filas = evaluación (fecha), columnas = métricas
     tem: pd.DataFrame         # ETM propagado por métrica (filas = evaluación)
-    mdc: pd.Series            # CMD95 por métrica (media de las evaluaciones)
+    mdc: pd.Series            # CMD95 por métrica (NaN si el CMD está desactivado)
     tem_raw: pd.DataFrame     # ETM % por variable bruta
     raw: pd.DataFrame         # valores finales de variables brutas por evaluación
+    cmd_on: bool = True
+    mdc_src: dict = None      # métrica -> «error típico directo» | «propagado (Monte Carlo)»
+    rel_label: str = ""       # estudio de fiabilidad usado («» = ninguno)
 
     def changes(self, ref="prev"):
         """Tabla de cambios por métrica: Δ, Δ%, CMD95 y si el cambio es real."""
@@ -195,20 +208,36 @@ class Tracking:
             if len(s) < 2:
                 continue
             a, b = s.iloc[0], s.iloc[-1]
-            mdc = Z95 * math.sqrt(2) * self.tem_raw.loc[k, "etm_pct"] / 100 * (a + b) / 2
+            mdc = Z95 * math.sqrt(2) * self.tem_raw.loc[k, "etm_pct"] / 100 * (a + b) / 2 if self.cmd_on else None
             rows.append({"key": k, "variable": VAR[k].name, "unidad": VAR[k].unit, "inicial": a, "final": b,
-                         "delta": b - a, "cmd95": mdc, "real": abs(b - a) > mdc})
+                         "delta": b - a, "cmd95": mdc, "real": None if mdc is None else abs(b - a) > mdc})
         return pd.DataFrame(rows)
 
 
-def build_tracking(evals: list[Evaluation], opt: Options | None = None, user_tem_pct=None, n_mc=1500) -> Tracking:
+def build_tracking(evals: list[Evaluation], opt: Options | None = None, user_tem_pct=None, n_mc=1500,
+                   reliability: dict | None = None, cmd_on: bool = True) -> Tracking:
+    """reliability: resultado de pfk.reliability.analyze más «label» (estudio del evaluador).
+    cmd_on=False: no se calcula el CMD (los cambios se muestran sin interpretar)."""
     opt = opt or Options()
     evals = sorted([e for e in evals if e.date], key=lambda e: e.date)
     idx = pd.Index([e.date for e in evals], name="fecha")
     values = pd.DataFrame([outcomes(e.V, e.sex, e.age, opt) for e in evals], index=idx).astype(float)
     raw = pd.DataFrame([e.V for e in evals], index=idx).astype(float)
-    tt = tem_table(evals, opt.tol_level, user_tem_pct)
+    tt = tem_table(evals, opt.tol_level, user_tem_pct, reliability)
     tem_pct = tt["etm_pct"].to_dict()
     tem = pd.DataFrame([propagate(e, tem_pct, opt, n=n_mc) for e in evals], index=idx).astype(float)
     mdc = Z95 * math.sqrt(2) * tem.mean(axis=0, skipna=True)
-    return Tracking(evals, values, tem, mdc, tt, raw)
+    src = {k: "propagado (Monte Carlo)" for k in mdc.index if not pd.isna(mdc[k])}
+    for k, r in ((reliability or {}).get("derived") or {}).items():
+        if k not in values or values[k].isna().all() or r["n"] < 5:
+            continue
+        if r.get("log") and r.get("pct") is not None:   # error proporcional: CV × valor medio de la serie
+            mdc[k] = Z95 * math.sqrt(2) * r["pct"] / 100 * float(values[k].mean(skipna=True))
+        else:
+            mdc[k] = r["cmd"]
+        src[k] = "error típico directo del estudio test-retest"
+    if not cmd_on:
+        mdc = mdc * float("nan")
+        src = {}
+    return Tracking(evals, values, tem, mdc, tt, raw, cmd_on=cmd_on, mdc_src=src,
+                    rel_label=(reliability or {}).get("label", "") if cmd_on else "")

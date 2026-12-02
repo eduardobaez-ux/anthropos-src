@@ -18,7 +18,7 @@ echo "Carpeta del programa: $APP"
 if [ "$APP" != "$SRC" ]; then
   [ -x "$APP/.venv/bin/python" ] && "$APP/.venv/bin/python" "$APP/lanzador.py" --stop >/dev/null 2>&1
   mkdir -p "$APP"
-  for item in app.py ui_protocol.py ui_common.py lanzador.py pfk marca plantillas instalar README.md requirements.txt pyproject.toml .streamlit; do
+  for item in app.py ui_protocol.py ui_common.py ui_reliability.py lanzador.py pfk marca plantillas instalar README.md requirements.txt pyproject.toml .streamlit; do
     [ -e "$SRC/$item" ] || continue
     rm -rf "${APP:?}/$item"; cp -R "$SRC/$item" "$APP/"
   done

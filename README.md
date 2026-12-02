@@ -51,7 +51,8 @@ En la app:
 2. **💾 Guardar**: guarda las evaluaciones en `datos/evaluaciones/`, que queda disponible al reabrir la app.
 3. **📈 Seguimiento**: informe comparativo (≥ 2 evaluaciones del mismo evaluado).
 4. **🧍 Evaluación individual**: resultados, medidas M1–M3 editables y ETM de la sesión.
-5. **🎯 ETM · fiabilidad**: estudio de fiabilidad intraevaluador; sus ETM se pueden aplicar al seguimiento.
+5. **🎯 Evaluadores · fiabilidad**: ficha de cada antropometrista y su estudio test-retest (error típico de Hopkins);
+   certificado de fiabilidad en PDF. El CMD se puede desactivar por evaluador.
 
 ## Protocolos a medida (pestaña «🧩 Protocolo · nueva evaluación»)
 
@@ -133,19 +134,33 @@ evaluación y cada gráfico en SVG, PNG (×3) y PDF.
 
 ### Cómo se calcula el CMD95
 
-`CMD95 = 1,96 · √2 · ETM`. Para las variables derivadas, el ETM se **propaga por Monte Carlo**:
-cada medida bruta se perturba con N(0, ETM) y se recalculan Kerr, el somatotipo y los índices
-(1500 simulaciones). La DE de cada resultado es su ETM propagado.
+`CMD95 = 1,96 · √2 · error de medida`. Lo ideal es que cada antropometrista tenga su propio
+**estudio test-retest**: mide a ≥ 5 sujetos (idealmente 10–20 o más) en **dos días distintos**
+y Anthropos calcula su **error típico** (Hopkins, 2000, *Sports Med* 30(1):1-15):
 
-El ETM de cada medida bruta sale, en este orden, de:
+- TE = DE residual del ANOVA sujeto × día; con 2 días, `TE = DE(día 2 − día 1) / √2`.
+  A diferencia del ETM de ISAK, `√(Σd²/2n)`, **no incluye el sesgo entre días**, que se informa aparte
+  (con su IC 95 %) y se marca si es relevante.
+- En pliegues y sumatorias el TE se expresa como coeficiente de variación (cálculo sobre logaritmos),
+  porque el error crece con el espesor.
+- IC 90 % del TE (χ²), CCI(3,1) y CMD95 por variable; también el TE **directo** de Σ6, masas de Kerr,
+  somatotipo e índices cuando el estudio tiene sexo y edad de los sujetos.
 
-1. el estudio de fiabilidad que apliques en la pestaña «ETM · fiabilidad»;
-2. las réplicas M1–M3 de las evaluaciones cargadas (DE intrasujeto agrupada, Perini et al., 2005);
-3. masa corporal, estatura, talla sentado y envergadura: 0,2–0,3 % por defecto;
-4. el resto: la tolerancia ISAK (pliegues 5 %, otras 1 %), un valor conservador.
+El estudio se arma detectando pares en la base (mismo evaluado medido dos veces con 1–14 días de
+diferencia) o pegando/cargando la planilla de test-retest. En el seguimiento se elige el evaluador
+(por defecto, el de las evaluaciones) y se puede **desactivar el CMD**: los cambios se muestran
+entonces sin juzgar si superan el error.
 
-**Recomendación:** ingresa tu ETM intraevaluador real. Con la tolerancia ISAK, los perímetros
-medidos una sola vez tienen un CMD95 amplio y algunos cambios reales pueden quedar «dentro del error».
+El error de cada medida bruta sale, en este orden, de:
+
+1. el error típico del estudio test-retest del evaluador;
+2. un ETM manual de réplicas intrasesión (control de calidad ISAK);
+3. las réplicas M1–M3 de las evaluaciones cargadas (DE intrasujeto agrupada, Perini et al., 2005);
+4. masa corporal, estatura, talla sentado y envergadura: 0,2–0,3 % por defecto;
+5. el resto: la tolerancia ISAK (pliegues 5 %, otras 1 %), un valor conservador.
+
+Para las variables derivadas se usa su error típico directo si el estudio lo tiene; si no, el error
+se **propaga por Monte Carlo** (cada medida se perturba con N(0, error) y se recalcula todo).
 
 ## Control de calidad al leer la PFK
 
@@ -175,6 +190,7 @@ pfk/engine.py       motor de cálculo (Kerr, Heath-Carter, Phantom, ecuaciones, 
 pfk/io_pfk.py       lectura de PFK .xlsx y JSON
 pfk/model.py        evaluación y control de calidad
 pfk/tracking.py     seguimiento, ETM propagado y CMD95
+pfk/reliability.py  estudio test-retest: error típico de Hopkins, IC, sesgo, CCI
 pfk/charts.py       gráficos Plotly y exportación
 pfk/report.py       informes HTML/PDF
 pfk/store.py        base local (datos/evaluaciones/*.json)

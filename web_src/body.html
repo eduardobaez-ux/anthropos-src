@@ -80,8 +80,45 @@
     <div class="tablewrap"><table id="gTable"><thead><tr><th>Grupo</th><th class="num">Sitios con réplica</th><th class="num">ETM % medio</th><th class="num">ETM % máximo</th><th class="num">Tolerancia</th><th class="num">Fuera de tolerancia</th><th class="num">Falta 3.ª medida</th></tr></thead><tbody></tbody></table></div>
   </section>
 
-  <section class="card">
-    <h2><span class="n">3</span>ETM por grupo de variables (estudio de fiabilidad)</h2>
+  <section class="card" id="relCard">
+    <h2><span class="n">3</span>Evaluadores y fiabilidad test-retest</h2>
+    <p class="note">Cada antropometrista mide a ≥ 5 sujetos (idealmente 10–20 o más) en <b>dos días distintos</b>. Con eso Anthropos calcula su <b>error típico</b> (Hopkins, 2000: TE = DE de las diferencias / √2, sin el sesgo entre días) y su <b>cambio mínimo detectable</b> (CMD95 = 1,96 · √2 · TE), que luego se usa en el seguimiento de sus evaluaciones. En pliegues y sumatorias el TE se expresa como coeficiente de variación (logaritmos). El CMD se puede desactivar por evaluador.</p>
+    <div class="opts">
+      <label>Evaluador <select id="rvSel"></select></label>
+      <button class="btn sm" id="rvNew">Nuevo evaluador</button>
+      <button class="btn sm" id="rvEdit">Editar</button>
+      <button class="btn sm" id="rvDel">Eliminar</button>
+      <label><input type="checkbox" id="rvCmd" checked> Usar el CMD en sus informes</label>
+    </div>
+    <div id="rvStudies" class="stack"></div>
+    <details id="rsBox"><summary><b>Nuevo estudio test-retest</b></summary>
+      <div class="stack" style="margin-top:8px">
+        <div class="opts">
+          <label>Fecha <input type="date" id="rsFecha"></label>
+          <label>Intervalo entre días <input id="rsInt" placeholder="p. ej. 2–7 días, misma hora"></label>
+          <label>Descripción <input id="rsDesc" placeholder="p. ej. estudiantes de Nutrición, 2026"></label>
+        </div>
+        <p class="note"><b>Paso 1 · Datos.</b> Opción A: si mediste a cada sujeto dos veces y guardaste ambas evaluaciones en la base, detecta los pares. Opción B: descarga la planilla, complétala (una fila por sujeto; columnas día 1 y día 2 de cada variable) y cárgala o pega su contenido. Cada día usa el valor final de sus réplicas.</p>
+        <div class="opts">
+          <label>Días máximos entre las dos evaluaciones <input type="number" id="rsMax" min="1" max="60" value="14"></label>
+          <label><input type="checkbox" id="rsOnly" checked> Solo evaluaciones de este evaluador</label>
+          <button class="btn sm" id="rsDetect">A · Detectar pares en la base</button>
+        </div>
+        <div class="opts">
+          <label>Variables de la planilla <select id="rsGroups"><option value="bas,pl,pe">Básicas, pliegues y perímetros</option><option value="bas,pl,pe,di,lo">Todas</option><option value="bas,pl">Básicas y pliegues</option><option value="pl">Solo pliegues</option></select></label>
+          <button class="btn sm" id="rsTpl">B · Descargar planilla (.xlsx)</button>
+          <label class="btn sm" style="cursor:pointer">Cargar planilla completada<input type="file" id="rsFile" accept=".xlsx,.xls,.csv" hidden></label>
+        </div>
+        <details><summary class="note">Pegar desde Excel</summary>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px"><textarea id="rsPaste" placeholder="Copia la planilla completa, con su fila de encabezados (Sujeto, Sexo, Edad, tri_d1, tri_d2, …)"></textarea><div class="row"><button class="btn sm" id="rsUsePaste">Usar lo pegado</button></div></div>
+        </details>
+        <p class="msg" id="rsMsg">Sin datos todavía.</p>
+        <div id="rsRes" class="stack"></div>
+        <div class="row"><button class="btn primary" id="rsSave" disabled>Guardar estudio y usarlo en sus informes</button><button class="btn sm" id="rsClear">Descartar</button></div>
+      </div>
+    </details>
+    <details><summary class="note">ETM intrasesión de las réplicas M1–M3 (control de calidad ISAK)</summary>
+    <p class="note">Mide la técnica del evaluador dentro de una sesión, pero no la variación entre días: para el seguimiento es preferible el estudio test-retest. Si lo ingresas, se usa solo en las variables que el estudio test-retest no cubra.</p>
     <p class="note">Para tu control de calidad intraevaluador: elige un grupo, el número de sujetos y de medidas por sujeto, e ingresa las réplicas. ETM = √(Σ(x − x̄ᵢ)² / Σ(kᵢ − 1)), la DE intrasujeto agrupada (equivale a √(Σd²/2n) con dos medidas); ETM % = ETM / media general × 100; R = 1 − ETM²/DE² (Perini et al., 2005). Los datos de cada grupo se conservan al cambiar de grupo y van al reporte.</p>
     <div class="opts">
       <label>Grupo <select id="eGroup"></select></label>
@@ -96,6 +133,7 @@
     </details>
     <div class="tablewrap"><table id="eRes"><thead><tr><th>Variable</th><th class="num">n</th><th class="num">Media</th><th class="num">ETM</th><th class="num">ETM %</th><th class="num">R</th><th class="num">Tolerancia</th><th>Estado</th></tr></thead><tbody></tbody></table></div>
     <div class="tablewrap"><table id="eAll"><thead><tr><th>Resumen de grupos con datos</th><th class="num">Variables</th><th class="num">Sujetos</th><th class="num">ETM % medio</th><th class="num">ETM % máximo</th><th class="num">Fuera de tolerancia</th></tr></thead><tbody></tbody></table></div>
+      </details>
   </section>
 
   <section class="grid2" id="secKerr">
@@ -170,10 +208,11 @@
     <div id="cmpBox" hidden class="stack">
       <div class="legend" id="cmpLeg" style="font-size:13.5px"></div><p class="note" id="cmpWarn" style="color:var(--warn)"></p>
       <div class="msg warn" id="cmpQC" hidden></div>
+      <div class="opts" style="align-items:center"><label>Error de medida según <select id="cmpEv"></select></label><label><input type="checkbox" id="cmpCmd" checked> Usar CMD</label><span class="note" id="cmpErrNote"></span></div>
       <div class="kpis" id="cmpKpis"></div>
       <h3>Resumen de cambios</h3>
       <div class="tablewrap"><table class="res" id="cmpKTable"></table></div>
-      <p class="note">Δ total: última menos primera evaluación. <b>CMD95</b>: cambio mínimo detectable al 95 % = 1,96 · √2 · ETM, con el ETM propagado a cada variable por simulación (Monte Carlo). Un cambio mayor que el CMD95 es <b>real</b>; uno menor no se distingue del error de medida.</p>
+      <p class="note" id="cmpCmdNote">Δ total: última menos primera evaluación. <b>CMD95</b>: cambio mínimo detectable al 95 % = 1,96 · √2 · error de medida (error típico del estudio test-retest del evaluador o, si no hay, ETM de las réplicas propagado por Monte Carlo). Un cambio mayor que el CMD95 es <b>real</b>; uno menor no se distingue del error de medida.</p>
       <div class="panelhead"><h3>Seguimiento por variable · cada panel con su propia escala</h3><button class="btn sm" id="cmpVarsBtn">Elegir variables</button></div>
       <div class="chips" id="cmpVars" hidden></div>
       <div class="smgrid" id="cmpPanels"></div>
@@ -189,7 +228,7 @@
         <div><div class="panelhead"><span class="note">Las flechas siguen el orden cronológico.</span><button class="btn sm" data-png="cmpSoma">PNG</button></div><div class="ech" role="img" id="cmpSoma" style="height:520px" aria-label="Somatocarta con la evolución"></div></div>
       </div>
       <div id="cmpPhBox"><h3>Proporcionalidad Phantom</h3><div class="ph" id="cmpPh"></div></div>
-      <details><summary class="note">ETM usado para el cambio mínimo detectable y su fuente</summary><div class="tablewrap" style="margin-top:8px"><table class="res" id="cmpEtm"></table></div></details>
+      <details id="cmpEtmBox"><summary class="note">Error de medida usado para el cambio mínimo detectable y su fuente</summary><div class="tablewrap" style="margin-top:8px"><table class="res" id="cmpEtm"></table></div></details>
       <div class="opts"><label style="width:100%;flex-direction:column;align-items:stretch;gap:4px">Comentarios para el informe de seguimiento<textarea id="cmpNotes" placeholder="Interpretación del seguimiento, recomendaciones…"></textarea></label>
         <label><input type="checkbox" id="cmpBoxLines" checked> Dejar líneas para escribir a mano</label></div>
       <div class="exports"><button class="btn primary" id="cmpPdf">Informe de seguimiento (PDF)</button><button class="btn" id="cmpPrev">Vista previa</button><button class="btn" id="cmpCsv">Datos del seguimiento (CSV)</button></div>

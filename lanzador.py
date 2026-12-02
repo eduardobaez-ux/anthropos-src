@@ -27,7 +27,7 @@ STAMP = RUN / "servidor.version"
 def code_stamp() -> str:
     """Huella del código: si el programa se actualizó, el servidor en marcha debe reiniciarse
     (Streamlit recarga app.py, pero deja en memoria la versión antigua de los módulos de pfk/)."""
-    files = [ROOT / "app.py", ROOT / "ui_common.py", ROOT / "ui_protocol.py", *sorted((ROOT / "pfk").glob("*.py"))]
+    files = [ROOT / "app.py", ROOT / "ui_common.py", ROOT / "ui_protocol.py", ROOT / "ui_reliability.py", *sorted((ROOT / "pfk").glob("*.py"))]
     return str(max((f.stat().st_mtime_ns for f in files if f.exists()), default=0))
 
 

@@ -62,6 +62,7 @@ def _init():
     ss.setdefault("user_tem", {})
     ss.setdefault("cfg", store.load_config())
     ss.setdefault("tem_study", {})
+    ss.setdefault("evaluators", store.load_evaluators())
     ss.setdefault("refs", store.load_refs())
 
 
@@ -87,6 +88,24 @@ def add_files(files):
                 data = json.loads(f.getvalue())
                 # respaldo de esta app (lista), respaldo de Anthropos web ({kind: base, records}) o evaluación suelta
                 items = data if isinstance(data, list) else data.get("records", [data]) if isinstance(data, dict) else [data]
+                if isinstance(data, dict) and isinstance(data.get("evaluadores"), list):   # respaldo web: evaluadores y estudios
+                    n_new = 0
+                    for ev_ in data["evaluadores"]:
+                        if not isinstance(ev_, dict) or not ev_.get("id"):
+                            continue
+                        cur = next((x for x in ss.evaluators if x["id"] == ev_["id"]), None) or \
+                            store.find_evaluator(ss.evaluators, ev_.get("nombre", ""))
+                        if not cur:
+                            ss.evaluators.append(ev_)
+                            n_new += 1
+                            continue
+                        ids = {s_["id"] for s_ in cur.get("estudios") or []}
+                        cur.setdefault("estudios", []).extend(s_ for s_ in ev_.get("estudios") or [] if s_.get("id") not in ids)
+                        cur["activo"] = cur.get("activo") or ev_.get("activo")
+                    store.save_evaluators(ss.evaluators)
+                    msgs.append(("ok", f"{f.name}: evaluadores y estudios test-retest importados ({n_new} nuevo(s))"))
+                if isinstance(data, dict) and data.get("kind") == "base" and not data.get("records"):
+                    continue
                 for o in items:
                     ev = Evaluation.from_dict(o)
                     ss.evals[ev.id] = ev
@@ -169,14 +188,17 @@ with st.sidebar:
 # ===================================================================== pestañas
 st.title("Anthropos")
 tab_seg, tab_ind, tab_prot, tab_etm, tab_db = st.tabs(["📈 Seguimiento (comparativo)", "🧍 Evaluación individual",
-                                                       "🧩 Protocolo · nueva evaluación", "🎯 ETM · fiabilidad",
+                                                       "🧩 Protocolo · nueva evaluación", "🎯 Evaluadores · fiabilidad",
                                                        "🗂 Base de evaluaciones"])
 with tab_prot:
     import ui_protocol
     ui_protocol.render()
+import ui_reliability  # noqa: E402
+with tab_etm:
+    ui_reliability.render(opt, brand)
 
 if not ss.evals:
-    for t in (tab_seg, tab_ind, tab_etm, tab_db):
+    for t in (tab_seg, tab_ind, tab_db):
         t.info("Carga una o varias PFK (.xlsx), planillas de registro o evaluaciones (.json) desde la barra lateral, "
                "o crea una evaluación en «Protocolo · nueva evaluación».")
     st.stop()
@@ -185,15 +207,42 @@ groups = evals_by_athlete()
 names = {k: g[-1].name or k for k, g in groups.items()}
 
 
-@st.cache_data(show_spinner="Propagando el error de medida (Monte Carlo)…", max_entries=20)
-def _tracking_cached(payload: str, opt_json: str, user_tem_json: str):
+@st.cache_data(show_spinner="Calculando el error de medida…", max_entries=20)
+def _tracking_cached(payload: str, opt_json: str, user_tem_json: str, rel_json: str, cmd_on: bool):
     evs = [Evaluation.from_dict(o) for o in json.loads(payload)]
-    return build_tracking(evs, Options(**json.loads(opt_json)), json.loads(user_tem_json))
+    return build_tracking(evs, Options(**json.loads(opt_json)), json.loads(user_tem_json),
+                          reliability=json.loads(rel_json) if rel_json else None, cmd_on=cmd_on)
 
 
-def tracking_for(evs):
+def tracking_for(evs, rel=None, cmd_on=True):
     return _tracking_cached(json.dumps([e.to_dict() for e in evs], ensure_ascii=False, default=str),
-                            json.dumps(opt.__dict__), json.dumps(ss.user_tem))
+                            json.dumps(opt.__dict__), json.dumps(ss.user_tem),
+                            json.dumps(rel, ensure_ascii=False, default=str) if rel else "", cmd_on)
+
+
+def error_source_picker(evs, key):
+    """Elige el evaluador cuyo estudio test-retest define el CMD, y si el CMD se usa."""
+    names_e = sorted({e.evaluator.strip() for e in evs if e.evaluator and e.evaluator.strip()})
+    opts_e = {e["id"]: e for e in ss.evaluators}
+    guess = store.find_evaluator(ss.evaluators, names_e[-1] if names_e else ss.cfg.get("evaluator", ""))
+    ids = list(opts_e) + [""]
+    c1, c2 = st.columns([3, 1])
+    eid = c1.selectbox("Error de medida según el evaluador", ids, index=ids.index(guess["id"]) if guess else len(ids) - 1,
+                       key=f"evsel_{key}",
+                       format_func=lambda i: (f"{opts_e[i]['nombre']} · " + (
+                           f"estudio test-retest n = {len(store.active_study(opts_e[i])['sujetos'])} ({store.active_study(opts_e[i])['fecha']})"
+                           if store.active_study(opts_e[i]) else "sin estudio test-retest")) if i else
+                       "Sin estudio propio (réplicas M1–M3 / tolerancia ISAK)")
+    ev_ = opts_e.get(eid)
+    cmd_on = c2.toggle("Usar CMD", ev_.get("cmd", True) if ev_ else True, key=f"cmdon_{key}_{eid}",
+                       help="Desactivado: se muestran las diferencias sin juzgar si superan el error de medida.")
+    if len(names_e) > 1:
+        st.caption("⚠️ Estas evaluaciones las hicieron distintos antropometristas (" + ", ".join(names_e)
+                   + "): el error entre evaluadores es mayor que el de un solo evaluador.")
+    rel = None
+    if ev_ and cmd_on:
+        _, _, rel = ui_reliability.reliability_for(ev_id=eid, tol_level=opt.tol_level)
+    return rel, cmd_on
 
 
 def fig_zip(figs: dict) -> bytes:
@@ -222,7 +271,8 @@ with tab_seg:
         if len(evs) < 2:
             st.warning("Selecciona al menos 2 evaluaciones con fecha.")
         else:
-            T = tracking_for(evs)
+            rel, cmd_on = error_source_picker(evs, ak)
+            T = tracking_for(evs, rel, cmd_on)
             prot = T.evals[-1].protocol_obj()
             av_c = PR.sections_for(sorted({k for e in T.evals for k in e.measured}), T.evals[-1].sex, "cmp")
             with st.expander(f"Informe tipo · protocolo: {prot.name}"):
@@ -247,15 +297,24 @@ with tab_seg:
                 M = METRIC[k]
                 d = v.iloc[-1] - v.iloc[0]
                 mdc = T.mdc.get(k)
+                if not T.cmd_on:
+                    col.metric(f"{M.label}{' (' + M.unit + ')' if M.unit else ''}", C.fmt(v.iloc[-1], M.dec),
+                               C.fmt(d, M.dec, True), delta_color="off")
+                    continue
                 real = mdc is not None and abs(d) > mdc
                 col.metric(f"{M.label}{' (' + M.unit + ')' if M.unit else ''}", C.fmt(v.iloc[-1], M.dec),
                            f"{C.fmt(d, M.dec, True)} · {'real' if real else 'en el error'}",
                            delta_color="normal" if real else "off",
-                           help=f"CMD95 = ±{C.fmt(mdc, M.dec)}. Cambio mayor que el CMD95 → real.")
+                           help=f"CMD95 = ±{C.fmt(mdc, M.dec)} ({(T.mdc_src or {}).get(k, '')}). Cambio mayor que el CMD95 → real.")
 
             st.markdown("##### Resumen de cambios")
             st.markdown(RP.change_table(T), unsafe_allow_html=True)
-            st.caption("CMD95: cambio mínimo detectable al 95 % = 1,96·√2·ETM propagado por Monte Carlo a cada variable.")
+            if T.cmd_on:
+                st.caption("CMD95: cambio mínimo detectable al 95 % = 1,96·√2·error de medida. "
+                           + (f"Fuente: {T.rel_label}." if T.rel_label else
+                              "Sin estudio test-retest: error de las réplicas o tolerancia ISAK, propagado por Monte Carlo."))
+            else:
+                st.caption("CMD desactivado: las diferencias se muestran sin interpretar frente al error de medida.")
 
             st.markdown("##### Seguimiento por variable — cada panel con su propia escala")
             chosen = st.multiselect("Variables", [m.key for m in METRICS], default=DEFAULT_PANEL,
@@ -301,9 +360,10 @@ with tab_seg:
                                                  zip(T.evals, cols_r) if E.phantom(e.V)["ok"]], groups=gsel)
             st.plotly_chart(figs["phantom"], **PLOT)
 
-            with st.expander("Error técnico de medición usado (y fuente)"):
-                st.markdown(RP.tem_source_table(T), unsafe_allow_html=True)
-                st.caption("Para usar tu propio ETM intraevaluador, ingrésalo en la pestaña «ETM · fiabilidad».")
+            if T.cmd_on:
+                with st.expander("Error de medida usado (y fuente)"):
+                    st.markdown(RP.tem_source_table(T) + RP.mdc_source_table(T), unsafe_allow_html=True)
+                    st.caption("El estudio test-retest de cada antropometrista se registra en «Evaluadores · fiabilidad».")
 
             st.markdown("##### Exportar")
             notes = st.text_area("Comentarios del evaluador para el informe", key=f"notes_cmp_{ak}")
@@ -528,66 +588,6 @@ with tab_ind:
                            width="stretch")
     e4.download_button("💾 Evaluación (.json)", json.dumps(ev.to_dict(), ensure_ascii=False, indent=1),
                        f"{base_i}.json", "application/json", width="stretch")
-
-# --------------------------------------------------------------------- ETM / FIABILIDAD
-with tab_etm:
-    st.markdown("##### ETM intraevaluador por grupo de variables (estudio de fiabilidad)")
-    st.markdown("<span class='small'>ETM = √(Σ(x − x̄ᵢ)² / Σ(kᵢ − 1)), DE intrasujeto agrupada (Perini et al., 2005). "
-                "R = 1 − ETM²/DE². Los ETM % que apliques aquí se usan en el informe comparativo para calcular el "
-                "cambio mínimo detectable.</span>", unsafe_allow_html=True)
-    c1, c2, c3 = st.columns(3)
-    gid = c1.selectbox("Grupo", [g_["id"] for g_ in GROUPS], index=1,
-                       format_func=lambda i: next(g_["name"] for g_ in GROUPS if g_["id"] == i))
-    n_sub = c2.number_input("Sujetos", 2, 80, 10)
-    k_rep = c3.selectbox("Medidas por sujeto", [2, 3])
-    gvars = next(g_["vars"] for g_ in GROUPS if g_["id"] == gid)
-    cols = [f"{k}·M{j + 1}" for k, *_ in gvars for j in range(k_rep)]
-    key = f"{gid}_{k_rep}"
-    base_df = ss.tem_study.get(key)
-    if base_df is None or len(base_df) != n_sub:
-        old = base_df
-        base_df = pd.DataFrame([[None] * len(cols) for _ in range(int(n_sub))], columns=cols, dtype=float)
-        if old is not None:
-            m = min(len(old), len(base_df))
-            base_df.iloc[:m] = old.iloc[:m].values
-    if st.button("Rellenar con las réplicas de las evaluaciones cargadas (un sujeto/sesión por fila)"):
-        rows = []
-        for e in ss.evals.values():
-            r = []
-            for k, *_ in gvars:
-                m = (e.M.get(k) or []) + [None] * 3
-                r += m[:k_rep]
-            if sum(x is not None for x in r) >= 2:
-                rows.append(r)
-        base_df = pd.DataFrame(rows or [[None] * len(cols)], columns=cols, dtype=float)
-    st.caption("Puedes pegar el bloque desde Excel directamente en la tabla (Ctrl+V).")
-    ed = st.data_editor(base_df, num_rows="dynamic", width="stretch", key=f"etm_{key}",
-                        column_config={c: st.column_config.NumberColumn(f"{VAR[c.split('·')[0]].name} {c.split('·')[1]}",
-                                                                         format="%.2f") for c in cols})
-    ss.tem_study[key] = ed
-    res = []
-    for k, name, unit, _ in gvars:
-        rows_k = [[ed[f"{k}·M{j + 1}"].iloc[i] for j in range(k_rep)] for i in range(len(ed))]
-        rows_k = [[None if pd.isna(x) else float(x) for x in r] for r in rows_k]
-        t = E.tem_group(rows_k)
-        if t:
-            tol = tol_of(k, opt.tol_level)
-            res.append({"key": k, "Variable": name, "n": t["n"], "Media": t["mean"], "ETM": t["tem"],
-                        "ETM %": t["temPct"], "R": t["R"], "Tolerancia %": tol,
-                        "Estado": "✔ dentro" if t["temPct"] <= tol else "✖ supera"})
-    if res:
-        rdf = pd.DataFrame(res)
-        st.dataframe(rdf.drop(columns=["key"]).round(3), hide_index=True, width="stretch")
-        a1, a2 = st.columns(2)
-        if a1.button("✅ Usar estos ETM % en el seguimiento", type="primary"):
-            for r in res:
-                ss.user_tem[r["key"]] = float(r["ETM %"])
-            st.toast("ETM aplicados al cálculo del cambio mínimo detectable")
-        if a2.button("Quitar los ETM propios de este grupo"):
-            for r in res:
-                ss.user_tem.pop(r["key"], None)
-    if ss.user_tem:
-        st.markdown("**ETM propios en uso:** " + ", ".join(f"{VAR[k].name} {C.fmt(v, 2)} %" for k, v in ss.user_tem.items()))
 
 # --------------------------------------------------------------------- BASE
 with tab_db:

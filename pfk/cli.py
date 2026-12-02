@@ -39,6 +39,18 @@ def cmd_importar(a):
             print(f"     ! {w}")
 
 
+def _reliability(evs, tol_level, sin_cmd=False):
+    """Estudio test-retest del evaluador de la última evaluación (datos/evaluadores.json)."""
+    from . import reliability as RL
+    ev = store.find_evaluator(store.load_evaluators(), next((e.evaluator for e in reversed(evs) if e.evaluator), ""))
+    cmd_on = not sin_cmd and (ev.get("cmd", True) if ev else True)
+    st_ = store.active_study(ev)
+    if not (st_ and cmd_on):
+        return None, cmd_on
+    res = RL.analyze(st_, tol_level=tol_level)
+    return dict(res, label=RL.summary_label(ev, st_, res)), cmd_on
+
+
 def cmd_informe(a):
     evs = _load(a.rutas)
     out = Path(a.salida)
@@ -51,7 +63,8 @@ def cmd_informe(a):
         g.sort(key=lambda e: e.date)
         slug = key.replace(" ", "_")
         if len(g) >= 2:
-            T = build_tracking(g, opt)
+            rel, cmd_on = _reliability(g, a.tolerancia, a.sin_cmd)
+            T = build_tracking(g, opt, reliability=rel, cmd_on=cmd_on)
             html = RP.comparative_report(T, opt)
             f = out / f"seguimiento_{slug}.html"
             f.write_text(html, encoding="utf-8")
@@ -91,6 +104,7 @@ def main():
     p.add_argument("--pdf", action="store_true")
     p.add_argument("--graficos", action="store_true", help="exportar cada gráfico en SVG, PNG y PDF")
     p.add_argument("--tolerancia", default="n2", choices=["n1", "n2"])
+    p.add_argument("--sin-cmd", action="store_true", help="no interpretar los cambios con el cambio mínimo detectable")
     p.set_defaults(f=cmd_informe)
     a = ap.parse_args()
     a.f(a)

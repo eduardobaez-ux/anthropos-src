@@ -822,13 +822,15 @@ $('dbFilter').addEventListener('input',renderDB);
 $('dbSave').addEventListener('click',()=>saveCurrent(false)); $('dbSaveNew').addEventListener('click',()=>saveCurrent(true));
 $('dbSave2').addEventListener('click',()=>saveCurrent(false));
 $('cmpClear').addEventListener('click',()=>{ SEL.clear(); renderDB(); });
-$('dbExport').addEventListener('click',()=>{ const list=dbAll(); if(!list.length){ dbMsg('La base está vacía.',true); return; } saveFile(`base-cineantropometria_${new Date().toISOString().slice(0,10)}.json`,new Blob([JSON.stringify({app:'calculadora-cineantropometrica',kind:'base',version:1,exported:new Date().toISOString(),records:list,ETM,BRAND},null,1)],{type:'application/json'})); });
+$('dbExport').addEventListener('click',()=>{ const list=dbAll(); if(!list.length){ dbMsg('La base está vacía.',true); return; } saveFile(`base-cineantropometria_${new Date().toISOString().slice(0,10)}.json`,new Blob([JSON.stringify({app:'calculadora-cineantropometrica',kind:'base',version:1,exported:new Date().toISOString(),records:list,ETM,BRAND,evaluadores:EVS},null,1)],{type:'application/json'})); });
 $('dbImport').addEventListener('change',async e=>{ const files=[...e.target.files]; e.target.value=''; if(!files.length) return;
   const list=dbAll(); let add=0, upd=0, skip=0, bad=[];
   const same=(a,b)=>normName(a.info.iNombre)===normName(b.info.iNombre)&&recDate(a)===recDate(b)&&A.finalValue((a.M||{}).peso||[])===A.finalValue((b.M||{}).peso||[]);
   for(const f of files){
     try{ const {kind,o}=await readAny(f); let recs=[];
-      if(kind==='json'&&o.kind==='base'){ recs=o.records||[]; if(o.BRAND&&!BRAND.logo&&!BRAND.bLab&&!BRAND.bInst){ BRAND=Object.assign({logo:''},o.BRAND); saveBrand(); applyBrandUI(); } if(o.ETM&&!Object.keys(ETM).length){ ETM=o.ETM; saveETM(); renderETM(); } }
+      if(kind==='json'&&o.kind==='base'){ recs=o.records||[]; if(o.BRAND&&!BRAND.logo&&!BRAND.bLab&&!BRAND.bInst){ BRAND=Object.assign({logo:''},o.BRAND); saveBrand(); applyBrandUI(); } if(o.ETM&&!Object.keys(ETM).length){ ETM=o.ETM; saveETM(); renderETM(); }
+        if(Array.isArray(o.evaluadores)){ o.evaluadores.forEach(ev=>{ if(!ev||!ev.id) return; const cur=evById(ev.id)||evByName(ev.nombre); if(!cur){ EVS.push(ev); return; }
+          (ev.estudios||[]).forEach(s=>{ if(!(cur.estudios||[]).some(x=>x.id===s.id)) (cur.estudios=cur.estudios||[]).push(s); }); if(!cur.activo) cur.activo=ev.activo; }); saveEvs(); renderEvs(); } }
       else if(kind==='json') recs=[{id:o.id||uid(),savedAt:new Date().toISOString(),info:o.info||{},M:o.M||{},COMPS:o.COMPS||[],notes:o.notes||''}];
       else recs=[{id:uid(),savedAt:new Date().toISOString(),info:o.info,M:o.M,COMPS:[],notes:'',src:f.name,warn:o.warn||[]}];
       recs.forEach(r=>{ if(!r.info||!r.M) return; if(!r.info.iNombre) r.info.iNombre=f.name.replace(/\.[^.]+$/,'');
@@ -986,6 +988,149 @@ function renderQC(){
   box.innerHTML=W.length? '<b>Control de calidad de los datos</b><ul style="margin:4px 0 0 18px;padding:0">'+W.map(w=>`<li>${esc(w)}</li>`).join('')+'</ul>' : '';
 }
 
+// ---------- evaluadores y fiabilidad test-retest (error típico de Hopkins) ----------
+const EVKEY='antro_evaluadores_v1';
+let EVS=[], RS=null;                       // evaluadores; estudio en preparación {sujetos:[…]}
+const REL_CACHE={};
+function loadEvs(){ try{ const o=JSON.parse(localStorage.getItem(EVKEY)||'[]'); if(Array.isArray(o)) EVS=o.filter(e=>e&&e.id); }catch(e){} }
+function saveEvs(){ try{ localStorage.setItem(EVKEY,JSON.stringify(EVS)); }catch(e){ toast('No se pudo guardar: el almacenamiento del navegador está lleno. Exporta la base.'); } }
+const evById=id=>EVS.find(e=>e.id===id);
+const evByName=n=>n? EVS.find(e=>normName(e.nombre)===normName(n)) : null;
+function activeStudy(ev){ if(!ev||!ev.estudios||!ev.estudios.length) return null; return ev.estudios.find(s=>s.id===ev.activo)||ev.estudios.slice().sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||'')).pop(); }
+function relOf(ev){ const st=activeStudy(ev); if(!st) return null; const key=st.id+'|'+$('tol').value+'|'+$('oAdj').checked;
+  if(!REL_CACHE[key]){ const r=A.analyzeStudy(st,$('tol').value,$('oAdj').checked); r.label=`error típico (Hopkins) · ${ev.nombre} · n = ${r.n} · ${st.fecha||''}`; REL_CACHE[key]=r; }
+  return REL_CACHE[key]; }
+function curEv(){ return evById($('rvSel').value); }
+function renderEvs(){
+  const cur=$('rvSel').value||(evByName(BRAND.bEval)||EVS[0]||{}).id||'';
+  $('rvSel').innerHTML=EVS.length? EVS.map(e=>`<option value="${e.id}">${esc(e.nombre)}${e.nivel?' · ISAK '+esc(e.nivel):''} · ${(e.estudios||[]).length} estudio(s)</option>`).join('') : '<option value="">(crea un evaluador)</option>';
+  if(evById(cur)) $('rvSel').value=cur;
+  const ev=curEv(); ['rvEdit','rvDel','rvCmd','rsDetect','rsTpl','rsUsePaste'].forEach(id=>$(id).disabled=!ev); $('rsFile').disabled=!ev;
+  $('rvCmd').checked=!ev||ev.cmd!==false;
+  const act=activeStudy(ev);
+  $('rvStudies').innerHTML= !ev? '<p class="note">Crea un evaluador para registrar su estudio test-retest.</p>' :
+    !(ev.estudios||[]).length? '<p class="note">Este evaluador aún no tiene estudio test-retest: sus informes usan el ETM de las réplicas o la tolerancia ISAK.</p>' :
+    '<div class="tablewrap"><table class="res"><thead><tr><th>Estudio</th><th class="num">Sujetos</th><th class="num">Días</th><th>Descripción</th><th></th></tr></thead><tbody>'+
+    ev.estudios.slice().sort((a,b)=>(b.fecha||'').localeCompare(a.fecha||'')).map(s=>{ const r=A.analyzeStudy(s,$('tol').value,$('oAdj').checked), on=act&&act.id===s.id;
+      return `<tr><td>${on?'<span class="chip ok">en uso</span> ':''}${esc(fdate(s.fecha))}</td><td class="num">${r.n}</td><td class="num">${r.k}</td><td>${esc(s.descripcion||'')}</td><td class="row" style="gap:4px;flex-wrap:wrap">${on?'':`<button class="btn sm" data-rsact="${s.id}">Usar</button>`}<button class="btn sm" data-rsview="${s.id}">Ver</button><button class="btn sm" data-rspdf="${s.id}">Certificado PDF</button><button class="btn sm" data-rsjson="${s.id}">JSON</button><button class="btn sm" data-rsdel="${s.id}">Eliminar</button></td></tr>`; }).join('')+'</tbody></table></div><div id="rvView" class="stack"></div>';
+  fillCmpEv();
+}
+$('rvSel').addEventListener('change',()=>{ renderEvs(); renderCompare(); });
+$('rvNew').addEventListener('click',()=>{ const n=(prompt('Nombre del antropometrista',EVS.length?'':(BRAND.bEval||''))||'').trim(); if(!n) return;
+  if(evByName(n)){ toast('Ya existe un evaluador con ese nombre.'); return; }
+  const lv=(prompt('Nivel ISAK (1–4, opcional)',BRAND.bNivel||'')||'').trim();
+  const ev={id:uid(),nombre:n,nivel:lv,cmd:true,activo:null,estudios:[]}; EVS.push(ev); saveEvs(); $('rvSel').innerHTML=`<option value="${ev.id}"></option>`; $('rvSel').value=ev.id; renderEvs(); });
+$('rvEdit').addEventListener('click',()=>{ const ev=curEv(); if(!ev) return; const n=(prompt('Nombre',ev.nombre)||'').trim(); if(!n) return; const lv=prompt('Nivel ISAK',ev.nivel||''); ev.nombre=n; if(lv!=null) ev.nivel=lv.trim(); saveEvs(); renderEvs(); });
+$('rvDel').addEventListener('click',e=>{ const ev=curEv(), b=e.target; if(!ev) return;
+  if(b.dataset.armed!=='1'){ b.dataset.armed='1'; b.textContent='¿Eliminar evaluador y estudios? Confirma'; b.classList.add('primary'); setTimeout(()=>{ b.dataset.armed=''; b.textContent='Eliminar'; b.classList.remove('primary'); },4000); return; }
+  EVS=EVS.filter(x=>x.id!==ev.id); saveEvs(); $('rvSel').value=''; b.dataset.armed=''; b.textContent='Eliminar'; b.classList.remove('primary'); renderEvs(); renderCompare(); });
+$('rvCmd').addEventListener('change',()=>{ const ev=curEv(); if(!ev) return; ev.cmd=$('rvCmd').checked; saveEvs(); fillCmpEv(); renderCompare(); });
+$('rvStudies').addEventListener('click',async e=>{ const b=e.target.closest('button'); if(!b) return; const ev=curEv(); if(!ev) return;
+  const id=b.dataset.rsact||b.dataset.rsview||b.dataset.rspdf||b.dataset.rsjson||b.dataset.rsdel, s=(ev.estudios||[]).find(x=>x.id===id); if(!s) return;
+  if(b.dataset.rsact){ ev.activo=s.id; saveEvs(); renderEvs(); renderCompare(); }
+  else if(b.dataset.rsview){ const r=A.analyzeStudy(s,$('tol').value,$('oAdj').checked); $('rvView').innerHTML=relResultsHTML(r); drawForest($('rvView').querySelector('.ech'),r.raw); }
+  else if(b.dataset.rsjson) saveFile(`fiabilidad_${slug(ev.nombre)}_${s.fecha||''}.json`,new Blob([JSON.stringify(s,null,1)],{type:'application/json'}));
+  else if(b.dataset.rspdf){ toast('Generando el certificado…'); try{ await htmlToPdf(buildRelReport(ev,s),`fiabilidad_${slug(ev.nombre)}_${s.fecha||''}.pdf`); }catch(err){ toast('No se pudo generar el PDF ('+(err&&err.message||err)+').'); } }
+  else if(b.dataset.rsdel){ if(b.dataset.armed!=='1'){ b.dataset.armed='1'; b.textContent='¿Eliminar? Confirma'; b.classList.add('primary'); return; }
+    ev.estudios=ev.estudios.filter(x=>x.id!==s.id); if(ev.activo===s.id) ev.activo=null; saveEvs(); renderEvs(); renderCompare(); } });
+
+// resultados (tabla + gráfico) de un estudio analizado
+function relParts(r){
+  const row=(lab,unit,x,tol)=>`<tr><td>${esc(lab)}</td><td class="num">${x.n}</td><td class="num">${fmt(x.media,2)}</td><td class="num">${fmt(x.te,3)} ${unit}</td><td class="num${tol&&x.overTol?' bad':''}"><b>${fmt(x.pct,2)} %</b>${x.log?' ᴸ':''}<br><span class="note">${fmt(x.pctLo,2)}–${fmt(x.pctHi,2)}</span></td>${tol?`<td class="num">≤ ${fmt(x.tol,1)} %</td>`:''}<td class="num">${sg(x.sesgo,2)}<br><span class="note">${sg(x.sesgoLo,2)} a ${sg(x.sesgoHi,2)}</span></td><td class="num">${fmt(x.icc,3)}</td><td class="num"><b>±${fmt(x.cmd,2)}</b> ${unit}</td><td>${tol&&x.overTol?'<span class="chip warn">supera la tolerancia</span> ':''}${x.sesgoRel?'<span class="chip warn">sesgo entre días</span>':''}</td></tr>`;
+  const th=tol=>`<thead><tr><th>Variable</th><th class="num">n</th><th class="num">Media</th><th class="num">TE</th><th class="num">TE % (IC 90 %)</th>${tol?'<th class="num">Tolerancia ISAK</th>':''}<th class="num">Sesgo (IC 95 %)</th><th class="num">CCI</th><th class="num">CMD95</th><th></th></tr></thead>`;
+  const raw=[]; A.GROUPS.forEach(G=>{ const ks=G.vars.map(v=>v[0]).filter(k=>r.raw[k]); if(!ks.length) return; raw.push(`<tr class="grp"><td colspan="10">${esc(G.name)}</td></tr>`); ks.forEach(k=>raw.push(row(A.VAR[k].name,A.VAR[k].unit,r.raw[k],true))); });
+  const der=A.METRICS.filter(m=>r.derived[m.key]).map(m=>row(m.label+(m.unit?' ('+m.unit+')':''),'',r.derived[m.key],false));
+  return {thRaw:th(true),thDer:th(false),raw,der};
+}
+function relResultsHTML(r){
+  if(r.n<A.MIN_N) return `<p class="msg warn">Hay ${r.n} sujeto(s) con datos en 2 días o más; se necesitan al menos ${A.MIN_N}.</p>`;
+  const P=relParts(r), over=Object.keys(r.raw).filter(k=>r.raw[k].overTol).length;
+  return `${r.n<A.GOOD_N?`<p class="msg warn">Estimación preliminar: con ${r.n} sujetos el IC del error típico es amplio. Amplía a 10–20 sujetos.</p>`:''}
+    <div class="kpis">${kpi('Sujetos',r.n,r.k+' días',C.c1)}${kpi('Variables medidas',Object.keys(r.raw).length,'',C.c1)}${kpi('Sobre la tolerancia ISAK',over,'',over?C.warn:C.ok)}</div>
+    <div class="tablewrap"><table class="res">${P.thRaw}<tbody>${P.raw.join('')}</tbody></table></div>
+    <p class="note">ᴸ: TE % como coeficiente de variación (logaritmos). Bajo el TE % aparece su IC 90 %.</p>
+    <div class="ech" role="img" style="height:${Math.max(260,22*Object.keys(r.raw).length+90)}px" aria-label="Error típico frente a la tolerancia ISAK"></div>
+    ${P.der.length?`<h3>Variables derivadas: error típico directo (se usa en el seguimiento en vez de la propagación)</h3><div class="tablewrap"><table class="res">${P.thDer}<tbody>${P.der.join('')}</tbody></table></div>`:''}`;
+}
+function drawForest(el,raw){
+  if(!el) return; const ks=Object.keys(A.VAR).filter(k=>raw[k]&&isF(raw[k].pct)); if(!ks.length) return echEmpty(el,'Sin datos');
+  const ch=ech(el,()=>drawForest(el,raw)); el.__draw=t=>drawForest(t,raw);
+  const names=ks.map(k=>A.VAR[k].name), hi=Math.max(...ks.map(k=>Math.max(raw[k].pctHi||0,raw[k].tol)));
+  ch.setOption({animation:!SNAP,grid:{left:8,right:20,top:30,bottom:30,containLabel:true},legend:{top:0,textStyle:{color:C.muted,fontFamily:EF.sans,fontSize:11}},
+    tooltip:echTip({trigger:'item',formatter:p=>{ const k=ks[p.dataIndex], x=raw[k]; return tBox(esc(A.VAR[k].name),C.ink,[tRow('TE %',fmt(x.pct,2)+' %'),tRow('IC 90 %',fmt(x.pctLo,2)+'–'+fmt(x.pctHi,2)),tRow('Tolerancia',fmt(x.tol,1)+' %'),tRow('n',x.n)]); }}),
+    yAxis:{type:'category',inverse:true,data:names,axisLine:{lineStyle:{color:C.line}},axisTick:{show:false},axisLabel:{color:C.ink,fontFamily:EF.sans,fontSize:11}},
+    xAxis:Object.assign(echAxis(),{type:'value',min:0,max:+(hi*1.15).toFixed(2),name:'error típico (% del valor)',nameLocation:'middle',nameGap:24,nameTextStyle:{color:C.muted,fontFamily:EF.sans}}),
+    series:[{type:'custom',name:'IC 90 %',renderItem:(p,api)=>{ const a=api.coord([api.value(0),api.value(2)]), b=api.coord([api.value(1),api.value(2)]); return {type:'line',shape:{x1:a[0],y1:a[1],x2:b[0],y2:b[1]},style:{stroke:C.muted,lineWidth:1.5}}; },
+        data:ks.map((k,i)=>[raw[k].pctLo,raw[k].pctHi,i]),encode:{x:[0,1],y:2},itemStyle:{color:C.muted},z:1},
+      {type:'scatter',name:'tolerancia ISAK',symbol:'rect',symbolSize:[3,14],itemStyle:{color:C.muted},data:ks.map((k,i)=>[raw[k].tol,i]),z:2},
+      {type:'scatter',name:'error típico %',symbolSize:10,itemStyle:{color:C.c1},data:ks.map((k,i)=>({value:[raw[k].pct,i],itemStyle:{color:raw[k].overTol?C.warn:C.c1,borderColor:C.surface,borderWidth:2}})),z:3}]},{notMerge:true});
+}
+
+// ---- preparación de un estudio nuevo
+function rsMsg(t,warn){ const m=$('rsMsg'); m.textContent=t; m.classList.toggle('warn',!!warn); }
+function rsRender(){
+  if(!RS||!RS.sujetos.length){ $('rsRes').innerHTML=''; $('rsSave').disabled=true; return; }
+  const r=A.analyzeStudy(RS,$('tol').value,$('oAdj').checked);
+  $('rsRes').innerHTML=relResultsHTML(r); drawForest($('rsRes').querySelector('.ech'),r.raw); $('rsSave').disabled=r.n<A.MIN_N;
+}
+function relGroups(){ return $('rsGroups').value.split(','); }
+function relKeys(){ const gs=relGroups(); return A.GROUPS.filter(G=>gs.indexOf(G.id)>=0).reduce((a,G)=>a.concat(G.vars.map(v=>v[0])),[]); }
+$('rsDetect').addEventListener('click',()=>{ const ev=curEv(); if(!ev) return; const maxd=Math.max(1,+$('rsMax').value||14), only=$('rsOnly').checked;
+  const by={}; dbAll().forEach(r=>{ const inf=r.info||{}; if(only&&inf.iEval&&normName(inf.iEval)!==normName(ev.nombre)) return; const d=recDate(r); if(!d) return; (by[normName(inf.iNombre)]=by[normName(inf.iNombre)]||[]).push(r); });
+  const subs=[]; Object.keys(by).sort().forEach(k=>{ const rs=by[k].sort((a,b)=>recDate(a).localeCompare(recDate(b))); let pair=null;
+    for(let i=0;i<rs.length&&!pair;i++) for(let j=i+1;j<rs.length;j++){ const dd=(dateOf(recDate(rs[j]))-dateOf(recDate(rs[i])))/864e5; if(dd>=1&&dd<=maxd){ pair=[rs[i],rs[j]]; break; } }
+    if(!pair) return; const e0=evalRecord(pair[0]), e1=evalRecord(pair[1]); const clean=V=>{ const o={}; Object.keys(V).forEach(x=>{ if(isF(V[x])) o[x]=V[x]; }); return o; };
+    subs.push({id:e0.name,sexo:e0.sexo||'',edad:e0.edad,fechas:[e0.date,e1.date],dias:[clean(e0.V),clean(e1.V)]}); });
+  if(!subs.length){ rsMsg(`No hay evaluados medidos dos veces con 1 a ${maxd} días de diferencia${only?' por '+ev.nombre+' (revisa el campo «Antropometrista»)':''}.`,true); return; }
+  RS={sujetos:subs}; rsMsg(`${subs.length} sujeto(s) con dos evaluaciones en la base.`, subs.length<A.MIN_N); rsRender(); });
+$('rsTpl').addEventListener('click',()=>{ const ks=relKeys(), head=['Sujeto','Sexo','Edad'].concat(...ks.map(k=>[k+'_d1',k+'_d2'])), names=['','M o F','años'].concat(...ks.map(k=>[A.VAR[k].name+' · día 1 ('+A.VAR[k].unit+')',A.VAR[k].name+' · día 2 ('+A.VAR[k].unit+')']));
+  const rows=[head,names].concat([...Array(10)].map((_,i)=>['S'+(i+1)])); const ws=XLSX.utils.aoa_to_sheet(rows), wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'TestRetest');
+  const out=XLSX.write(wb,{bookType:'xlsx',type:'array'}); saveFile('planilla_test-retest.xlsx',new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})); });
+function rsFromRows(rows){
+  const hi=rows.findIndex(r=>r&&r.some(c=>/_d\d$/i.test(String(c||'').trim()))); if(hi<0){ rsMsg('No encuentro la fila de encabezados (Sujeto, Sexo, Edad, tri_d1, tri_d2…). Usa la planilla descargada.',true); return; }
+  const H=rows[hi].map(c=>String(c||'').trim()), iS=H.findIndex(h=>/^sujeto$/i.test(h)), iX=H.findIndex(h=>/^sexo$/i.test(h)), iE=H.findIndex(h=>/^edad$/i.test(h));
+  const cols=H.map((h,i)=>{ const m=/^(\w+)_d(\d)$/i.exec(h); return m&&A.VAR[m[1]]? {i,k:m[1],d:+m[2]-1} : null; }).filter(Boolean);
+  const subs=[]; rows.slice(hi+1).forEach((r,ri)=>{ if(!r) return; const dias=[]; cols.forEach(c=>{ const v=num(r[c.i]); if(!isF(v)) return; (dias[c.d]=dias[c.d]||{})[c.k]=v; });
+    if(dias.filter(Boolean).length<2) return; const sx=String(r[iX]||'').trim().toUpperCase().slice(0,1);
+    subs.push({id:String((iS>=0&&r[iS])||'S'+(ri+1)),sexo:sx==='M'||sx==='F'?sx:'',edad:iE>=0&&isF(num(r[iE]))?num(r[iE]):null,dias:dias.map(d=>d||{})}); });
+  RS={sujetos:subs}; rsMsg(subs.length? `${subs.length} sujeto(s) leídos de la planilla.` : 'La planilla no tiene sujetos con datos en dos días.', subs.length<A.MIN_N); rsRender();
+}
+$('rsFile').addEventListener('change',async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{ const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}); rsFromRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true})); }catch(err){ rsMsg('No se pudo leer el archivo.',true); } });
+$('rsUsePaste').addEventListener('click',()=>{ const lines=$('rsPaste').value.split(/\r?\n/).filter(l=>l.trim()); if(lines.length) rsFromRows(lines.map(l=>l.split(/\t|;/))); });
+$('rsClear').addEventListener('click',()=>{ RS=null; rsMsg('Sin datos todavía.'); rsRender(); });
+$('rsSave').addEventListener('click',()=>{ const ev=curEv(); if(!ev||!RS) return;
+  const s={id:uid(),fecha:$('rsFecha').value||new Date().toISOString().slice(0,10),intervalo:$('rsInt').value.trim(),descripcion:$('rsDesc').value.trim(),sujetos:RS.sujetos};
+  (ev.estudios=ev.estudios||[]).push(s); ev.activo=s.id; saveEvs(); RS=null; rsMsg('Estudio guardado. Ya se usa en los informes de seguimiento de este evaluador.'); rsRender(); renderEvs(); renderCompare(); });
+
+// certificado de fiabilidad (PDF A4)
+function buildRelReport(ev,s){
+  const r=A.analyzeStudy(s,$('tol').value,$('oAdj').checked), FOOT='\u0000FOOT\u0000';
+  const head=rHead('Fiabilidad del evaluador',ev.nombre);
+  const forest=withLight(()=>echSnap(d=>drawForest(d,r.raw),700,Math.max(300,20*Object.keys(r.raw).length+90)));
+  const P=relParts(r), fix=h=>h.replace(/class="num/g,'class="n').replace(/<span class="chip warn">/g,'<span class="na">').replace(/<span class="note">/g,'<span style="color:#556273;font-size:9.5px">').replace(/supera la tolerancia/g,'&gt; tol.').replace(/sesgo entre días/g,'sesgo');
+  const chunk=(rows,n)=>{ const out=[]; for(let i=0;i<rows.length;i+=n) out.push(rows.slice(i,i+n)); return out; };
+  const pages=[`<section class="rp">${head}<h1>Estudio test-retest</h1>
+    <div class="info"><div><span>Evaluador</span><b>${esc(ev.nombre)}${ev.nivel?' · ISAK '+esc(ev.nivel):''}</b></div><div><span>Fecha</span><b>${esc(fdate(s.fecha))}</b></div><div><span>Sujetos</span><b>${r.n}</b></div><div><span>Días</span><b>${r.k}${s.intervalo?' · '+esc(s.intervalo):''}</b></div></div>
+    ${r.n<A.GOOD_N?`<p class="note"><b>Estimación preliminar:</b> con ${r.n} sujetos el IC del error típico es amplio; se recomienda ampliar a 10–20 sujetos.</p>`:''}
+    ${s.descripcion?`<p class="note">${esc(s.descripcion)}</p>`:''}
+    <h2>Método</h2><p class="note">Cada sujeto se midió en días distintos; por día se usó el valor final de las réplicas. Error típico (TE): DE residual del ANOVA sujeto × día; con 2 días, TE = DE(día 2 − día 1)/√2 (Hopkins, 2000). A diferencia del ETM de ISAK, no incluye el cambio sistemático entre días, que se informa como sesgo. En pliegues y sumatorias el TE se expresa como coeficiente de variación (logaritmos). IC 90 % del TE por χ²; IC 95 % del sesgo por t. CCI(3,1). CMD95 = 1,96 · √2 · TE: el cambio mínimo que, entre dos evaluaciones de este evaluador, supera el error de medida con 95 % de confianza.</p>
+    <h2>Error típico frente a la tolerancia ISAK</h2><img src="${forest}" alt="Error típico por variable" style="width:100%">${FOOT}</section>`];
+  chunk(P.raw,19).forEach((rows,i)=>pages.push(`<section class="rp">${head}<h2>Error típico por variable medida${i?' (continuación)':''}</h2><table>${fix(P.thRaw)}<tbody>${fix(rows.join(''))}</tbody></table><p class="note">ᴸ: TE % como coeficiente de variación (logaritmos). Bajo cada valor, su intervalo de confianza.</p>${FOOT}</section>`));
+  chunk(P.der,19).forEach((rows,i)=>pages.push(`<section class="rp">${head}<h2>Variables derivadas: error típico directo${i?' (continuación)':''}</h2><p class="note">Calculado directamente sobre cada resultado (no propagado). Estos CMD95 son los que Anthropos usa en el seguimiento de las evaluaciones de este evaluador.</p><table>${fix(P.thDer)}<tbody>${fix(rows.join(''))}</tbody></table>${FOOT}</section>`));
+  pages[pages.length-1]=pages[pages.length-1].replace(FOOT,'<p class="note">Referencias: Hopkins WG (2000). Measures of reliability in sports medicine and science. Sports Med 30(1):1‑15. Perini TA et al. (2005). Rev Bras Med Esporte 11(1):81‑85.</p>'+FOOT);
+  return `<style>${REPORT_CSS}</style>`+pages.map((p,i)=>p.replace(FOOT,rFoot('Error típico de Hopkins calculado con Anthropos.',i+1,pages.length))).join('');
+}
+
+// selector del evaluador en la comparación
+function fillCmpEv(){ const sel=$('cmpEv'), cur=sel.value;
+  sel.innerHTML=EVS.map(e=>{ const st=activeStudy(e); return `<option value="${e.id}">${esc(e.nombre)} · ${st?'estudio test-retest n = '+st.sujetos.length+' ('+fdate(st.fecha)+')':'sin estudio test-retest'}</option>`; }).join('')+'<option value="">Sin estudio propio (réplicas M1–M3 / tolerancia ISAK)</option>';
+  if(cur&&evById(cur)) sel.value=cur; }
+let CMP_EVSET=false;
+function cmpGuessEv(E){ const ns=[...new Set(E.map(e=>(e.r.info&&e.r.info.iEval||'').trim()).filter(Boolean))]; const ev=evByName(ns[ns.length-1])||evByName(BRAND.bEval); return {ev,ns}; }
+$('cmpEv').addEventListener('change',()=>{ CMP_EVSET=true; const ev=evById($('cmpEv').value); $('cmpCmd').checked=!ev||ev.cmd!==false; renderCompare(); });
+$('cmpCmd').addEventListener('change',()=>{ CMP_EVSET=true; renderCompare(); });
+
 // ---------- seguimiento con error de medida ----------
 const RAMP_L=['#86b6ef','#6da7ec','#5598e7','#3987e5','#2a78d6','#256abf','#1c5cab','#184f95','#104281'];
 const RAMP_D=['#1c5cab','#256abf','#2a78d6','#3987e5','#5598e7','#6da7ec','#86b6ef','#9ec5f4','#b7d3f6'];
@@ -998,9 +1143,16 @@ try{ CMPV=JSON.parse(localStorage.getItem('antro_cmpvars_v1')||'null'); }catch(e
 function userTem(){ const u={};
   A.GROUPS.forEach(G=>{ const st=ETM[G.id]; if(!st||!st.data) return; G.vars.forEach((v,vi)=>{ const r=A.temGroup(st.data.map(s=>(s[vi]||[]).slice(0,st.k))); if(r&&r.n>=2&&isF(r.temPct)) u[v[0]]=r.temPct; }); });
   return u; }
+function cmpErrSource(E){
+  const g=cmpGuessEv(E);
+  if(!CMP_EVSET){ $('cmpEv').value=g.ev?g.ev.id:''; $('cmpCmd').checked=!g.ev||g.ev.cmd!==false; }
+  const ev=evById($('cmpEv').value), on=$('cmpCmd').checked, rel=ev&&on? relOf(ev) : null;
+  $('cmpErrNote').textContent= g.ns.length>1? 'Atención: estas evaluaciones las hicieron distintos antropometristas ('+g.ns.join(', ')+'); el error entre evaluadores es mayor.' : '';
+  return {ev,on,rel};
+}
 function trackingFor(E){
-  const ut=userTem(), key=JSON.stringify([E.map(e=>e.r.id+(e.r.savedAt||'')),$('tol').value,$('oAdj').checked,ut]);
-  if(key!==TRKKEY){ TRK=A.tracking(E.map(e=>({V:e.V,M:e.r.M||{},sexo:e.sexo,edad:e.edad})),{tol:$('tol').value,ajustar:$('oAdj').checked,userTem:ut,n:600}); TRKKEY=key; }
+  const ut=userTem(), src=cmpErrSource(E), key=JSON.stringify([E.map(e=>e.r.id+(e.r.savedAt||'')),$('tol').value,$('oAdj').checked,ut,src.ev?src.ev.id:'',src.on,src.rel?src.rel.label:'']);
+  if(key!==TRKKEY){ TRK=A.tracking(E.map(e=>({V:e.V,M:e.r.M||{},sexo:e.sexo,edad:e.edad})),{tol:$('tol').value,ajustar:$('oAdj').checked,userTem:ut,n:600,rel:src.rel,cmdOn:src.on}); TRKKEY=key; }
   return TRK;
 }
 const metOk=(T,k)=>T.values.filter(o=>isF(o[k])).length>=1;
@@ -1025,11 +1177,12 @@ function renderCompare(){
   // KPIs
   const kcol={peso:C.muted,s6:C.adip,adip_kg:C.adip,pct_yuhC:C.adip,musc_kg:C.musc,imo:C.musc,cin:C.muted};
   $('cmpKpis').innerHTML=Object.keys(kcol).filter(k=>metOk2(T,k)).slice(0,6).map(k=>{ const m=MET[k], v=T.values.map(o=>o[k]).filter(isF), x=deltaInfo(T,k);
-    return kpi(m.label+(m.unit?` (${m.unit})`:''),fmt(v[v.length-1],m.dec),`Δ ${sg(x.d,m.dec)} · ${x.real?'<span style="font-weight:700;color:var(--ink)">cambio real</span>':'dentro del error'}`,kcol[k]); }).join('');
+    return kpi(m.label+(m.unit?` (${m.unit})`:''),fmt(v[v.length-1],m.dec),`Δ ${sg(x.d,m.dec)}`+(T.cmdOn?` · ${x.real?'<span style="font-weight:700;color:var(--ink)">cambio real</span>':'dentro del error'}`:''),kcol[k]); }).join('');
   // tabla de cambios
-  $('cmpKTable').innerHTML=`<thead><tr><th>Variable</th>${E.map(e=>`<th class="num" style="color:${e.col}">${esc(fdate(e.date))}</th>`).join('')}<th class="num">Δ total</th><th class="num">Δ %</th><th class="num">CMD95</th><th>Interpretación</th></tr></thead><tbody>`+
+  $('cmpKTable').innerHTML=`<thead><tr><th>Variable</th>${E.map(e=>`<th class="num" style="color:${e.col}">${esc(fdate(e.date))}</th>`).join('')}<th class="num">Δ total</th><th class="num">Δ %</th>${T.cmdOn?'<th class="num">CMD95</th><th>Interpretación</th>':''}</tr></thead><tbody>`+
     A.METRICS.filter(m=>metOk(T,m.key)).map(m=>{ const x=deltaInfo(T,m.key);
-      return `<tr><td>${m.label}${m.unit?` <span class="note">(${m.unit})</span>`:''}</td>${T.values.map(o=>`<td class="num">${fmt(o[m.key],m.dec)}</td>`).join('')}<td class="num"><b>${x?sg(x.d,m.dec):'–'}</b></td><td class="num">${x&&x.dp!=null?sg(x.dp,1)+' %':'–'}</td><td class="num">${isF(T.mdc[m.key])?'±'+fmt(T.mdc[m.key],m.dec):'–'}</td><td>${chipCh(x)}</td></tr>`; }).join('')+'</tbody>';
+      return `<tr><td>${m.label}${m.unit?` <span class="note">(${m.unit})</span>`:''}</td>${T.values.map(o=>`<td class="num">${fmt(o[m.key],m.dec)}</td>`).join('')}<td class="num"><b>${x?sg(x.d,m.dec):'–'}</b></td><td class="num">${x&&x.dp!=null?sg(x.dp,1)+' %':'–'}</td>${T.cmdOn?`<td class="num" title="${esc((T.mdcSrc||{})[m.key]||'')}">${isF(T.mdc[m.key])?'±'+fmt(T.mdc[m.key],m.dec):'–'}</td><td>${chipCh(x)}</td>`:''}</tr>`; }).join('')+'</tbody>';
+  $('cmpCmdNote').hidden=!T.cmdOn; $('cmpEtmBox').hidden=!T.cmdOn;
   // selector de variables de los paneles
   const avail=A.METRICS.filter(m=>metOk2(T,m.key)).map(m=>m.key);
   const sel=(CMPV||CMP_DEFAULT).filter(k=>avail.indexOf(k)>=0);
@@ -1046,8 +1199,9 @@ function renderCompare(){
   if(!$('cmpPh').dataset.built){ $('cmpPh').innerHTML=PH_GROUPS.map(([g,t])=>`<figure><div class="panelhead"><h3>${t}</h3><button class="btn sm" data-png="cph_${g}">PNG</button></div><div class="ech" role="img" id="cph_${g}" aria-label="Comparación Phantom · ${t}"></div></figure>`).join(''); $('cmpPh').dataset.built='1'; PH_GROUPS.forEach(([g,t])=>PNGT['cph_'+g]='Comparación Phantom · '+t); }
   // ETM usado
   const used=ALLV.filter(k=>E.some(e=>isF(e.V[k])));
-  $('cmpEtm').innerHTML='<thead><tr><th>Variable</th><th class="num">ETM usado</th><th class="num">Tolerancia ISAK</th><th>Fuente</th><th></th></tr></thead><tbody>'+used.map(k=>{ const t=T.tem[k];
-    return `<tr><td>${esc(A.VAR[k].name)}</td><td class="num">${fmt(t.pct,2)} %</td><td class="num">≤ ${fmt(t.tol,1)} %</td><td>${esc(t.src)}</td><td>${t.pct>t.tol?'<span class="chip warn">supera la tolerancia</span>':''}</td></tr>`; }).join('')+'</tbody>';
+  $('cmpEtm').innerHTML='<thead><tr><th>Variable</th><th class="num">Error usado</th><th class="num">Tolerancia ISAK</th><th>Fuente</th><th></th></tr></thead><tbody>'+used.map(k=>{ const t=T.tem[k];
+    return `<tr><td>${esc(A.VAR[k].name)}</td><td class="num">${fmt(t.pct,2)} %</td><td class="num">≤ ${fmt(t.tol,1)} %</td><td>${esc(t.src)}</td><td>${t.pct>t.tol?'<span class="chip warn">supera la tolerancia</span>':''}</td></tr>`; }).join('')
+    +'<tr class="grp"><td colspan="5">CMD95 de las variables derivadas</td></tr>'+A.METRICS.filter(m=>isF(T.mdc[m.key])&&metOk(T,m.key)).map(m=>`<tr><td>${esc(m.label)}${m.unit?' ('+m.unit+')':''}</td><td class="num">±${fmt(T.mdc[m.key],m.dec)}</td><td></td><td>${esc((T.mdcSrc||{})[m.key]||'')}</td><td></td></tr>`).join('')+'</tbody>';
   drawCompare();
 }
 $('cmpVarsBtn').addEventListener('click',()=>{ $('cmpVars').hidden=!$('cmpVars').hidden; });
@@ -1157,15 +1311,15 @@ function buildCmpReport(){
   const pages=[];
   const tblRows=A.METRICS.filter(m=>metOk(T,m.key));
   const kp=(lab,val,sub,col)=>`<div class="kpi" style="--c:${col}"><span>${lab}</span><b>${val}</b><i>${sub}</i></div>`;
-  const kps=['peso','s6','adip_kg','pct_yuhC','musc_kg','imo','cin'].filter(k=>metOk2(T,k)).slice(0,4).map(k=>{ const m=MET[k], v=T.values.map(o=>o[k]).filter(isF), x=deltaInfo(T,k); return kp(m.label+(m.unit?' ('+m.unit+')':''),fmt(v[v.length-1],m.dec),`Δ ${sg(x.d,m.dec)} · ${x.real?'cambio real':'dentro del error'}`,'#0E7C86'); }).join('');
+  const kps=['peso','s6','adip_kg','pct_yuhC','musc_kg','imo','cin'].filter(k=>metOk2(T,k)).slice(0,4).map(k=>{ const m=MET[k], v=T.values.map(o=>o[k]).filter(isF), x=deltaInfo(T,k); return kp(m.label+(m.unit?' ('+m.unit+')':''),fmt(v[v.length-1],m.dec),`Δ ${sg(x.d,m.dec)}`+(T.cmdOn?` · ${x.real?'cambio real':'dentro del error'}`:''),'#0E7C86'); }).join('');
   if(sec.indexOf('resumen')>=0||true) pages.push(`<section class="rp">${head}<h1>Informe de seguimiento cineantropométrico</h1>
     <div class="info"><div><span>Evaluado</span><b>${esc(names.join(', '))}</b></div><div><span>Evaluaciones</span><b>${n}</b></div><div><span>Primera</span><b>${fdate(E[0].date)}</b></div><div><span>Última</span><b>${fdate(E[n-1].date)}</b></div>${named?`<div><span>Protocolo</span><b>${esc(prot.name)}</b></div>`:''}</div>
     ${kps?`<div class="kpis">${kps}</div>`:''}${leg}
-    ${sec.indexOf('resumen')>=0?`<h2>Resumen de cambios</h2><table><thead><tr><th>Variable</th>${E.map(e=>`<th class="n">${esc(fdate(e.date))}</th>`).join('')}<th class="n">Δ total</th><th class="n">CMD95</th><th>Interpretación</th></tr></thead><tbody>${tblRows.map(m=>{ const x=deltaInfo(T,m.key);
-      return `<tr><td>${m.label}${m.unit?' ('+m.unit+')':''}</td>${T.values.map(o=>`<td class="n">${fmt(o[m.key],m.dec)}</td>`).join('')}<td class="n"><b>${x?sg(x.d,m.dec):'–'}</b></td><td class="n">${isF(T.mdc[m.key])?'±'+fmt(T.mdc[m.key],m.dec):'–'}</td><td>${chipR(x)}</td></tr>`; }).join('')}</tbody></table>
-    <p class="note">Δ total: última menos primera evaluación. CMD95: cambio mínimo detectable al 95 % (1,96 · √2 · ETM propagado por Monte Carlo). Un cambio mayor que el CMD95 se interpreta como real; uno menor no se distingue del error de medida.</p>`:''}${FOOT}</section>`);
+    ${sec.indexOf('resumen')>=0?`<h2>Resumen de cambios</h2><table><thead><tr><th>Variable</th>${E.map(e=>`<th class="n">${esc(fdate(e.date))}</th>`).join('')}<th class="n">Δ total</th>${T.cmdOn?'<th class="n">CMD95</th><th>Interpretación</th>':''}</tr></thead><tbody>${tblRows.map(m=>{ const x=deltaInfo(T,m.key);
+      return `<tr><td>${m.label}${m.unit?' ('+m.unit+')':''}</td>${T.values.map(o=>`<td class="n">${fmt(o[m.key],m.dec)}</td>`).join('')}<td class="n"><b>${x?sg(x.d,m.dec):'–'}</b></td>${T.cmdOn?`<td class="n">${isF(T.mdc[m.key])?'±'+fmt(T.mdc[m.key],m.dec):'–'}</td><td>${chipR(x)}</td>`:''}</tr>`; }).join('')}</tbody></table>
+    <p class="note">${T.cmdOn?'Δ total: última menos primera evaluación. CMD95: cambio mínimo detectable al 95 % (1,96 · √2 · error de medida del evaluador). Un cambio mayor que el CMD95 se interpreta como real; uno menor no se distingue del error de medida.'+(T.relLabel?' Fuente: '+esc(T.relLabel)+'.':' Sin estudio test-retest: ETM de las réplicas o tolerancia ISAK, propagado por Monte Carlo.'):'Δ total: última menos primera evaluación. El evaluador desactivó el cambio mínimo detectable: las diferencias se muestran sin interpretar frente al error de medida.'}</p>`:''}${FOOT}</section>`);
   for(let i=0;i<img.pn.length;i+=10) pages.push(`<section class="rp">${head}<h2>Seguimiento por variable${i?' (continuación)':''}</h2>
-    <p class="note">Cada panel tiene su propia escala. Banda gris: 1.ª evaluación ± CMD95. Punto relleno: el cambio respecto de la evaluación anterior supera el CMD95.</p>
+    <p class="note">Cada panel tiene su propia escala.${T.cmdOn?' Banda gris: 1.ª evaluación ± CMD95. Punto relleno: el cambio respecto de la evaluación anterior supera el CMD95.':''}</p>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px">${img.pn.slice(i,i+10).map(x=>`<img src="${x.u}" alt="${esc(MET[x.k].label)}" style="width:100%">`).join('')}</div>${FOOT}</section>`);
   if(img.comp||img.skin) pages.push(`<section class="rp">${head}${img.comp?`<h2>Composición corporal en 5 componentes (Kerr, 1988)</h2><img src="${img.comp}" alt="Composición en 5 componentes">`:''}
     ${img.skin?`<h2>Pliegues cutáneos, sitio por sitio</h2><img src="${img.skin}" alt="Pliegues por sitio"><p class="note">A la derecha: Δ primera → última evaluación y su CMD95 («real» si lo supera).</p>`:''}${FOOT}</section>`);
@@ -1174,7 +1328,7 @@ function buildCmpReport(){
   if(img.ph.length) pages.push(`<section class="rp">${head}<h2>Proporcionalidad Phantom: comparación de perfiles</h2>${leg}<p class="note">Puntajes z respecto del Phantom (170,18 cm); franja gris ±1.</p><div class="phg">${img.ph.map(p=>`<figure><h3>${p.t}</h3><img src="${p.img}" alt="${p.t}"></figure>`).join('')}</div>${FOOT}</section>`);
   const notes=$('cmpNotes').value.replace(/\s+$/,''), lines=$('cmpBoxLines').checked;
   const used=ALLV.filter(k=>E.some(e=>isF(e.V[k])));
-  pages.push(`<section class="rp">${head}${sec.indexOf('etm')>=0?`<h2>Error técnico de medición usado</h2><p class="note">El ETM de cada variable se toma del estudio de fiabilidad (paso «ETM por grupo»), de las réplicas M1–M3 de estas evaluaciones, de un valor por defecto (masa, estatura) o de la tolerancia ISAK, en ese orden, y se propaga a las variables derivadas por simulación de Monte Carlo.</p>
+  pages.push(`<section class="rp">${head}${sec.indexOf('etm')>=0&&T.cmdOn?`<h2>Error de medida usado</h2><p class="note">El error de cada variable se toma, en este orden: del error típico (Hopkins, 2000) del estudio test-retest del evaluador; de un ETM manual; de las réplicas M1–M3 de estas evaluaciones; de un valor por defecto (masa, estatura) o de la tolerancia ISAK. Si el estudio incluye una variable derivada, su CMD95 sale directo de su error típico; si no, se propaga por Monte Carlo.${T.relLabel?' Estudio: '+esc(T.relLabel)+'.':''}</p>
     <table><thead><tr><th>Variable</th><th class="n">ETM</th><th class="n">Tolerancia</th><th>Fuente</th></tr></thead><tbody>${used.map(k=>{ const t=T.tem[k]; return `<tr><td>${esc(A.VAR[k].name)}</td><td class="n">${fmt(t.pct,2)} %</td><td class="n">≤ ${fmt(t.tol,1)} %</td><td>${esc(t.src)}</td></tr>`; }).join('')}</tbody></table>`:''}
     <h2>Comentarios del evaluador</h2><div class="cmt">${notes?`<div class="txt">${esc(notes)}</div>`:''}${lines?'<div class="ln"></div>'.repeat(10):''}</div>${FOOT}</section>`);
   const NP=pages.length;
@@ -1189,11 +1343,11 @@ $('cmpCsv').addEventListener('click',()=>{ if(CMP.length<2) return; const T=trac
   saveFile(`seguimiento_${slug(CMP[0].name)}.csv`,new Blob(['﻿'+rows.map(r=>r.map(q).join(';')).join('\r\n')],{type:'text/csv'})); });
 
 // ---------- arranque ----------
-$('fVer').textContent=APP_VERSION; $('fCite').textContent=HOWTOCITE; loadBrand(); brandDefaults(); loadETM(); buildMeasureTable(); loadProts(); renderComps(); renderETM(); readColors(); compute(); renderDB(); curTag();
+$('fVer').textContent=APP_VERSION; $('fCite').textContent=HOWTOCITE; loadBrand(); brandDefaults(); loadETM(); loadEvs(); renderEvs(); $('rsFecha').value=new Date().toISOString().slice(0,10); buildMeasureTable(); loadProts(); renderComps(); renderETM(); readColors(); compute(); renderDB(); curTag();
 $('oAdj').addEventListener('change',renderDB);
 if(window.matchMedia){ const mq=window.matchMedia('(prefers-color-scheme: dark)'); const u=()=>{readColors();draw();}; mq.addEventListener?mq.addEventListener('change',u):mq.addListener(u); }
 window.addEventListener('resize',()=>draw());
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>draw());
-window.__A={get PROT(){return PROT}, get TRK(){return TRK}, buildCmpReport:()=>buildCmpReport(), setProt:id=>setProt(protById(id)), get CMP(){return CMP}, dbAll:()=>dbAll(),get ETM(){return ETM}, get R(){return R}, loadFile, compute, get M(){return M}, set M(v){M=v}, fill:fillMeasureInputs, report:()=>buildReport()};
+window.__A={get PROT(){return PROT}, get TRK(){return TRK}, buildCmpReport:()=>buildCmpReport(), setProt:id=>setProt(protById(id)), get CMP(){return CMP}, dbAll:()=>dbAll(),get ETM(){return ETM}, get EVS(){return EVS}, set EVS(v){EVS=v; saveEvs(); renderEvs();}, relReport:(ev,s)=>buildRelReport(ev,s), get R(){return R}, loadFile, compute, get M(){return M}, set M(v){M=v}, fill:fillMeasureInputs, report:()=>buildReport()};
 })();
 
