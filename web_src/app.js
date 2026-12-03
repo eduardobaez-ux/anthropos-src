@@ -356,7 +356,8 @@ function drawSomaCore(c,pts,o){
   if(o.mode==='star'&&o.center&&o.lines) pts.forEach(p=>{ if(p===o.center) return; ctx.strokeStyle=p.col; ctx.globalAlpha=.6; ctx.lineWidth=1.3*d; ctx.setLineDash(p.fill===false?[4*d,3*d]:[2*d,3*d]); ctx.beginPath(); ctx.moveTo(px(o.center.X),py(o.center.Y)); ctx.lineTo(px(p.X),py(p.Y)); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha=1; });
   // puntos (etiquetas que no se pisan: se desplazan hacia abajo si chocan)
   const placed=[];
-  pts.forEach(p=>{ const x=px(p.X), y=py(p.Y), r=(p.r||5.5)*d; ctx.beginPath(); ctx.arc(x,y,r,0,7); if(p.fill!==false){ ctx.fillStyle=p.col; ctx.fill(); ctx.strokeStyle=C.surface; ctx.lineWidth=2*d; ctx.stroke(); } else { ctx.strokeStyle=p.col; ctx.lineWidth=2.4*d; ctx.stroke(); } });
+  pts.forEach(p=>{ const x=px(p.X), y=py(p.Y), r=(p.r||5.5)*d; ctx.beginPath(); ctx.arc(x,y,r,0,7); if(p.fill!==false){ ctx.fillStyle=p.col; ctx.fill(); ctx.strokeStyle=C.surface; ctx.lineWidth=2*d; ctx.stroke(); } else { ctx.strokeStyle=p.col; ctx.lineWidth=2.4*d; ctx.stroke(); }
+    if(p.num){ ctx.fillStyle='#fff'; ctx.font=FONT(11,d,700); ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(String(p.num),x,y+0.5*d); } });
   pts.forEach(p=>{ if(!p.name) return; const x=px(p.X), y=py(p.Y); ctx.font=FONT(10.5,d,600); const tw=ctx.measureText(p.name).width; let tx=x+9*d, ty=y-17*d; if(tx+tw>w-4*d) tx=x-9*d-tw;
     for(let k=0;k<8&&placed.some(q=>tx<q[0]+q[2]&&tx+tw>q[0]&&ty<q[1]+14*d&&ty+14*d>q[1]);k++) ty+=15*d; placed.push([tx,ty,tw]);
     ctx.fillStyle=C.surface; ctx.globalAlpha=.85; ctx.fillRect(tx-2*d,ty,tw+4*d,13*d); ctx.globalAlpha=1; ctx.fillStyle=p.col; ctx.textAlign='left'; ctx.textBaseline='top'; ctx.fillText(p.name,tx,ty+1*d); });
@@ -500,9 +501,14 @@ function somaReuleaux(){
 function somaE(el,pts,o){
   if(EXPORT_SCALE) return; o=o||{};
   const ch=ech(el,()=>somaE(el,pts,o)), R3=Math.sqrt(3), me=o.mode==='star'? o.center : null;
-  let xmn=-10,xmx=10,ymn=-11,ymx=16; pts.forEach(p=>{ xmn=Math.min(xmn,Math.floor(p.X)-1); xmx=Math.max(xmx,Math.ceil(p.X)+1); ymn=Math.min(ymn,Math.floor(p.Y)-1); ymx=Math.max(ymx,Math.ceil(p.Y)+1); });
-  if(xmn%2) xmn--; if(xmx%2) xmx++; ymn=Math.floor(ymn/4)*4; ymx=Math.ceil(ymx/4)*4;
-  const W=el.clientWidth, H=el.clientHeight, m={l:40,r:16,t:30,b:34};
+  let xmn=-10,xmx=10,ymn=-11,ymx=16, xi=2, yi=4;
+  if(o.zoom&&pts.length){ const X=pts.map(p=>p.X), Y=pts.map(p=>p.Y), cx=(Math.min(...X)+Math.max(...X))/2, cy=(Math.min(...Y)+Math.max(...Y))/2;
+    const hw=Math.max((Math.max(...X)-Math.min(...X))/2+0.8,(Math.max(...Y)-Math.min(...Y))/2/R3+0.8,1.2);   // detalle: encuadre alrededor de las visitas
+    xi=hw>3?1:0.5; yi=hw>3?2:1; xmn=Math.floor((cx-hw)/xi)*xi; xmx=Math.ceil((cx+hw)/xi)*xi; ymn=Math.floor((cy-hw*R3)/yi)*yi; ymx=Math.ceil((cy+hw*R3)/yi)*yi; }
+  else { pts.forEach(p=>{ xmn=Math.min(xmn,Math.floor(p.X)-1); xmx=Math.max(xmx,Math.ceil(p.X)+1); ymn=Math.min(ymn,Math.floor(p.Y)-1); ymx=Math.max(ymx,Math.ceil(p.Y)+1); });
+    if(xmn%2) xmn--; if(xmx%2) xmx++; ymn=Math.floor(ymn/4)*4; ymx=Math.ceil(ymx/4)*4; }
+  const LG=o.legend||[], lgRows=LG.length? Math.ceil(LG.length/4) : 0;
+  const W=el.clientWidth, H=el.clientHeight, m={l:40,r:16,t:30,b:34+(lgRows? 14+lgRows*18 : 0)};
   const s=Math.min((W-m.l-m.r)/(xmx-xmn),(H-m.t-m.b)/((ymx-ymn)/R3));
   const gw=s*(xmx-xmn), gh=s*(ymx-ymn)/R3, gl=m.l+(W-m.l-m.r-gw)/2, gt=m.t+(H-m.t-m.b-gh)/2;
   const {outline,axes}=somaReuleaux();
@@ -510,9 +516,9 @@ function somaE(el,pts,o){
     const rows=[tRow('Endomorfia',fmt(p.endo,1),C.adip),tRow('Mesomorfia',fmt(p.meso,1),C.musc),tRow('Ectomorfia',fmt(p.ecto,1),C.osea),tRow('X · Y',fmt(p.X,1)+' · '+fmt(p.Y,1))];
     if(ref){ const SDD=Math.sqrt(3*(p.X-ref.X)**2+(p.Y-ref.Y)**2), SAD=Math.sqrt((p.endo-ref.endo)**2+(p.meso-ref.meso)**2+(p.ecto-ref.ecto)**2);
       rows.push(tRow(me?'SDD vs evaluado':'SDD vs anterior',fmt(SDD,2),SDD>=2?C.warn:null),tRow(me?'SAD vs evaluado':'SAD vs anterior',fmt(SAD,2),SAD>=1?C.warn:null)); }
-    return tBox(esc(p.name||''),p.col,rows,p===me&&R&&R.S&&R.S.cls?esc(R.S.cls):''); };
+    return tBox(esc(p.tipName||p.name||''),p.col,rows,p===me&&R&&R.S&&R.S.cls?esc(R.S.cls):''); };
   const series=[
-    {type:'custom',silent:true,z:1,data:[0],renderItem:(pa,api)=>({type:'polygon',shape:{points:outline.map(p=>api.coord(p))},style:{fill:C.accent,opacity:0.07}})},
+    {type:'custom',silent:true,z:1,clip:true,data:[0],renderItem:(pa,api)=>({type:'polygon',shape:{points:outline.map(p=>api.coord(p))},style:{fill:C.accent,opacity:0.07}})},
     {type:'line',data:outline,showSymbol:false,silent:true,lineStyle:{color:C.ink,width:1.8},z:2},
     ...axes.map(a=>({type:'line',data:a,showSymbol:false,silent:true,lineStyle:{color:C.muted,width:1,type:[4,4]},z:2}))];
   if(me&&o.lines) pts.forEach(p=>{ if(p!==me) series.push({type:'line',data:[[me.X,me.Y],[p.X,p.Y]],showSymbol:false,silent:true,z:3,
@@ -524,20 +530,24 @@ function somaE(el,pts,o){
   series.push({type:'scatter',z:5,data:pts.map((p,i)=>({value:[p.X,p.Y],i,
       symbolSize:(p.r||6.5)*2+(p===me?2:0),
       itemStyle:p.fill===false? {color:C.surface,borderColor:p.col,borderWidth:2.4} : {color:p.col,borderColor:C.surface,borderWidth:2,shadowBlur:p===me?10:0,shadowColor:p.col},
-      label:{show:!!p.name,formatter:()=>p.name,position:p===me?'bottom':(o.mode==='path'&&i%2===0?'left':'right'),distance:p===me?12:8,color:p.col,fontFamily:EF.sans,fontWeight:600,fontSize:11.5,
+      label:p.num? {show:true,formatter:()=>String(p.num),position:'inside',color:'#fff',fontFamily:EF.sans,fontWeight:700,fontSize:11.5}
+        : {show:!!p.name,formatter:()=>p.name,position:p===me?'bottom':(o.mode==='path'&&i%2===0?'left':'right'),distance:p===me?12:8,color:p.col,fontFamily:EF.sans,fontWeight:600,fontSize:11.5,
         backgroundColor:C.surface,padding:[2,4],borderRadius:3}})),
     labelLayout:{moveOverlap:'shiftY'},emphasis:{scale:1.35},tooltip:{formatter:q=>tip(pts[q.data.i],q.data.i)}});
   if(me) series.push({type:'effectScatter',z:4,silent:true,data:[[me.X,me.Y]],symbolSize:18,rippleEffect:{scale:2.6,brushType:'stroke',period:3.2},itemStyle:{color:me.col}});
   ch.setOption({animationDuration:700,animationEasing:'cubicOut',tooltip:echTip({trigger:'item'}),
     grid:{left:gl,top:gt,width:gw,height:gh,containLabel:false},
-    xAxis:Object.assign(echAxis(),{type:'value',min:xmn,max:xmx,interval:2,name:'X',nameTextStyle:{color:C.muted,fontFamily:EF.mono}}),
-    yAxis:Object.assign(echAxis(),{type:'value',min:ymn,max:ymx,interval:4,name:'Y',nameTextStyle:{color:C.muted,fontFamily:EF.mono}}),
+    xAxis:Object.assign(echAxis(),{type:'value',min:xmn,max:xmx,interval:xi,name:'X',nameTextStyle:{color:C.muted,fontFamily:EF.mono}}),
+    yAxis:Object.assign(echAxis(),{type:'value',min:ymn,max:ymx,interval:yi,name:'Y',nameTextStyle:{color:C.muted,fontFamily:EF.mono}}),
     series},{notMerge:true});
   const pE=ch.convertToPixel('grid',[-6,-6]), pC=ch.convertToPixel('grid',[6,-6]), pM=ch.convertToPixel('grid',[0,12]), f=`600 11.5px ${EF.sans}`;
-  const g=[{type:'text',x:pM[0],y:pM[1]-22,silent:true,style:{text:'MESOMORFIA',fill:C.ink,font:f,align:'center'}},
+  const g=o.zoom? [] : [{type:'text',x:pM[0],y:pM[1]-22,silent:true,style:{text:'MESOMORFIA',fill:C.ink,font:f,align:'center'}},
     {type:'text',x:pE[0]-8,y:pE[1]+4,silent:true,style:{text:'ENDOMORFIA',fill:C.ink,font:f,align:'right'}},
     {type:'text',x:pC[0]+8,y:pC[1]+4,silent:true,style:{text:'ECTOMORFIA',fill:C.ink,font:f,align:'left'}}];
   if(!pts.length&&o.empty) g.push({type:'text',left:'center',top:'middle',silent:true,style:{text:o.empty,fill:C.muted,font:`12.5px ${EF.sans}`}});
+  if(lgRows){ const cw=(W-24)/4, y0=H-lgRows*18-6;   // leyenda al pie: número · fecha de cada visita
+    LG.forEach((l,i)=>{ const x=12+(i%4)*cw, y=y0+Math.floor(i/4)*18;
+      g.push({type:'circle',silent:true,shape:{cx:x+6,cy:y+7,r:6},style:{fill:l.col}},{type:'text',x:x+16,y:y+1,silent:true,style:{text:l.text,fill:C.ink,font:`12px ${EF.sans}`}}); }); }
   ch.setOption({graphic:g});
 }
 
@@ -596,7 +606,7 @@ function exportCanvasFor(id,el){
   const t=document.createElement('canvas'); t.style.cssText=`position:fixed;left:-9999px;top:0;width:${Math.max(320,el.clientWidth)}px;height:${Math.max(160,el.clientHeight)}px`;
   document.body.appendChild(t); let m;
   if(id==='cKerr') drawKerr(t); else if(id==='cEq') drawEq(t); else if(id==='cSoma') drawSoma(t);
-  else if(id==='cmpMass') drawCmpMass(t); else if(id==='cmpSoma') drawSomaCore(t,cmpSomaPts(),{mode:'path'});
+  else if(id==='cmpMass') drawCmpMass(t); else if(id==='cmpSoma'){ const P=cmpSomaPts(); drawSomaCore(t,P,{mode:'path',legend:cmpSomaLegend(P),zoom:CMP_SZ}); }
   else if((m=id.match(/^ph_(\w+)$/))){ const g=m[1]; drawProfile(t,phRows(R.P,R.K,g),R.PV? phRows(R.PV.P,R.PV.K,g) : null); }
   else if((m=id.match(/^cph_(\w+)$/))) drawProfileMulti(t,cmpPhSeries(m[1]));
   setTimeout(()=>t.remove(),0); return t;
@@ -890,7 +900,11 @@ $('dbImport').addEventListener('change',async e=>{ const files=[...e.target.file
 const SERCOL=['prev','c1','c3','c4','c2','accent'];
 function cmpSeries(){ const list=dbAll(); return [...SEL].map(id=>list.find(r=>r.id===id)).filter(Boolean).sort((a,b)=>recDate(a).localeCompare(recDate(b))||(a.savedAt||'').localeCompare(b.savedAt||'')).map(evalRecord).map((e,i,arr)=>Object.assign(e,{col:C[SERCOL[SERCOL.length-arr.length+i]],label:fdate(e.date)+(new Set(arr.map(x=>normName(x.name))).size>1?' · '+e.name:'')})); }
 let CMP=[];
-function cmpSomaPts(){ return CMP.filter(e=>e.S.ok).map(e=>Object.assign({},e.S,{name:e.label,col:e.col,r:6.5})); }
+// seguimiento: cada visita es un punto de color con su número; la fecha va en la leyenda al pie
+function cmpSomaPts(){ return CMP.map((e,i)=>e.S.ok? Object.assign({},e.S,{name:'',tipName:(i+1)+' · '+e.label,num:i+1,col:e.col,r:9}) : null).filter(Boolean); }
+function cmpSomaLegend(pts){ return pts.map(p=>({col:p.col,text:p.tipName})); }
+let CMP_SZ=false;
+$('cmpSomaZoom').addEventListener('click',e=>{ const b=e.target.closest('[data-z]'); if(!b) return; CMP_SZ=b.dataset.z==='1'; [...$('cmpSomaZoom').children].forEach(x=>x.setAttribute('aria-pressed',x===b)); drawCompare(); });
 function cmpPhSeries(g){ return CMP.map((e,i)=>({rows:phRows(e.P,e.K,g),col:e.col,open:false,name:e.label})); }
 async function htmlToPdf(html,name){
   const box=document.createElement('div'); box.style.cssText='position:fixed;left:-10000px;top:0;width:794px'; box.innerHTML=html; document.body.appendChild(box);
@@ -950,7 +964,7 @@ function saveProts(){ if(store.ok) try{ localStorage.setItem(PKEY,JSON.stringify
 function setProt(p,silent){
   PROT=JSON.parse(JSON.stringify(p)); PROT.sectionsInd=PROT.sectionsInd||[]; PROT.sectionsCmp=PROT.sectionsCmp||[]; PROT.reps=PROT.reps||2; PROT.side=PROT.side||'derecho'; PROT.perfil=PROT.perfil||''; PDIRTY=false;
   $('iProt').value=p.id; if(store.ok) try{ localStorage.setItem(PCUR,p.id); }catch(e){}
-  renderProt(); applyMeasureFilter(); if(!silent) compute(); }
+  renderProt(); applyMeasureFilter(); if($('rsGroups').value==='prot') renderRsVars(); if(!silent) compute(); }
 // al cargar una evaluación: su protocolo, o el integrado más pequeño que cubre lo medido
 function protFromEval(){ const p=protById($('iProt').value)||PROTO.infer(measuredKeys()); setProt(p,true); }
 const sexNow=()=>$('iSexo').value||'';
@@ -1121,8 +1135,20 @@ function rsRender(){
   const r=A.analyzeStudy(RS,$('tol').value,$('oAdj').checked);
   $('rsRes').innerHTML=relResultsHTML(r); drawForest($('rsRes').querySelector('.ech'),r.raw); $('rsSave').disabled=r.n<A.MIN_N;
 }
+// planilla maestra test-retest: mismas columnas que pfk/reliability.build_template (sirve en escritorio y web)
+const TR_MARK='ANTHROPOS-TEST-RETEST v1'; let RS_OFF=new Set();
 function relGroups(){ return $('rsGroups').value.split(','); }
-function relKeys(){ const gs=relGroups(); return A.GROUPS.filter(G=>gs.indexOf(G.id)>=0).reduce((a,G)=>a.concat(G.vars.map(v=>v[0])),[]); }
+function relBaseKeys(){ if($('rsGroups').value==='prot') return ALLV.filter(k=>PROT&&PROT.vars.indexOf(k)>=0);
+  const gs=relGroups(); return A.GROUPS.filter(G=>gs.indexOf(G.id)>=0).reduce((a,G)=>a.concat(G.vars.map(v=>v[0])),[]); }
+function relKeys(){ return relBaseKeys().filter(k=>!RS_OFF.has(k)); }
+function renderRsVars(){ $('rsVars').innerHTML=relBaseKeys().map(k=>`<button type="button" class="chipbtn" data-rk="${k}" aria-pressed="${!RS_OFF.has(k)}">${esc(A.VAR[k].name)}</button>`).join(''); }
+$('rsGroups').addEventListener('change',()=>{ RS_OFF=new Set(); renderRsVars(); });
+$('rsVars').addEventListener('click',e=>{ const b=e.target.closest('[data-rk]'); if(!b) return; const k=b.dataset.rk; RS_OFF.has(k)? RS_OFF.delete(k) : RS_OFF.add(k); renderRsVars(); });
+function trColumns(keys,days,reps){ const c=['sujeto','sexo','nacimiento','edad']; for(let d=1;d<=days;d++) c.push('fecha_d'+d);
+  keys.forEach(k=>{ for(let d=1;d<=days;d++){ if(reps===1) c.push(`${k}_d${d}`); else for(let r=1;r<=reps;r++) c.push(`${k}_d${d}_m${r}`); } }); return c; }
+function trLabel(c){ const F={sujeto:'Sujeto (nombre o código)',sexo:'Sexo (M/F)',nacimiento:'Fecha de nacimiento',edad:'Edad (años; si no hay fecha de nacimiento)'};
+  if(F[c]) return F[c]; if(/^fecha_d/.test(c)) return 'Fecha del día '+c.slice(7); const m=/^(\w+?)_d(\d)(?:_m(\d))?$/.exec(c);
+  return m&&A.VAR[m[1]]? `${A.VAR[m[1]].name} (${A.VAR[m[1]].unit}) · día ${m[2]}${m[3]?' · M'+m[3]:''}` : c; }
 $('rsDetect').addEventListener('click',()=>{ const ev=curEv(); if(!ev) return; const maxd=Math.max(1,+$('rsMax').value||14), only=$('rsOnly').checked;
   const by={}; dbAll().forEach(r=>{ const inf=r.info||{}; if(only&&inf.iEval&&normName(inf.iEval)!==normName(ev.nombre)) return; const d=recDate(r); if(!d) return; (by[normName(inf.iNombre)]=by[normName(inf.iNombre)]||[]).push(r); });
   const subs=[]; Object.keys(by).sort().forEach(k=>{ const rs=by[k].sort((a,b)=>recDate(a).localeCompare(recDate(b))); let pair=null;
@@ -1131,17 +1157,30 @@ $('rsDetect').addEventListener('click',()=>{ const ev=curEv(); if(!ev) return; c
     subs.push({id:e0.name,sexo:e0.sexo||'',edad:e0.edad,fechas:[e0.date,e1.date],dias:[clean(e0.V),clean(e1.V)]}); });
   if(!subs.length){ rsMsg(`No hay evaluados medidos dos veces con 1 a ${maxd} días de diferencia${only?' por '+ev.nombre+' (revisa el campo «Antropometrista»)':''}.`,true); return; }
   RS={sujetos:subs}; rsMsg(`${subs.length} sujeto(s) con dos evaluaciones en la base.`, subs.length<A.MIN_N); rsRender(); });
-$('rsTpl').addEventListener('click',()=>{ const ks=relKeys(), head=['Sujeto','Sexo','Edad'].concat(...ks.map(k=>[k+'_d1',k+'_d2'])), names=['','M o F','años'].concat(...ks.map(k=>[A.VAR[k].name+' · día 1 ('+A.VAR[k].unit+')',A.VAR[k].name+' · día 2 ('+A.VAR[k].unit+')']));
-  const rows=[head,names].concat([...Array(10)].map((_,i)=>['S'+(i+1)])); const ws=XLSX.utils.aoa_to_sheet(rows), wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'TestRetest');
-  const out=XLSX.write(wb,{bookType:'xlsx',type:'array'}); saveFile('planilla_test-retest.xlsx',new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})); });
+$('rsTpl').addEventListener('click',()=>{ const ev=curEv(), ks=relKeys(); if(!ks.length){ rsMsg('Elige al menos una variable.',true); return; }
+  const days=+$('rsDays').value||2, reps=+$('rsReps').value||2, cols=trColumns(ks,days,reps);
+  const rows=[[TR_MARK,`${days} días · ${reps} medida(s) por día`,ev?ev.nombre:''],cols,cols.map(trLabel)].concat([...Array(20)].map((_,i)=>['S'+(i+1)]));
+  const ws=XLSX.utils.aoa_to_sheet(rows); ws['!cols']=cols.map((c,i)=>({wch:i<4+days?16:12})); ws['!freeze']={xSplit:1,ySplit:3};
+  const info=XLSX.utils.aoa_to_sheet([['Planilla maestra · estudio test-retest de Anthropos'],[''],[`1. Mide a cada sujeto en ${days} días distintos (idealmente 10–20 sujetos o más; mínimo 5).`],
+    [`2. Anota ${reps} medida(s) por variable cada día`+(reps>1?': el valor del día es la media de 2 o la mediana de 3.':'.')],['3. Sexo (M/F) y fecha de nacimiento o edad permiten calcular el error típico de Σ6, masas de Kerr y somatotipo.'],
+    ['4. No cambies la fila 2 (códigos de columna). Puedes agregar filas de sujetos al final.'],['5. En Anthropos: Evaluadores y fiabilidad → Nuevo estudio → Cargar planilla completada.'],[''],['Unidades: masa en kg; tallas, perímetros, diámetros y longitudes en cm; pliegues en mm.']]);
+  info['!cols']=[{wch:110}]; const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Test-retest'); XLSX.utils.book_append_sheet(wb,info,'Instrucciones');
+  const out=XLSX.write(wb,{bookType:'xlsx',type:'array'}); saveFile(`planilla_test-retest_${slug(ev?ev.nombre:'')}.xlsx`,new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})); });
 function rsFromRows(rows){
-  const hi=rows.findIndex(r=>r&&r.some(c=>/_d\d$/i.test(String(c||'').trim()))); if(hi<0){ rsMsg('No encuentro la fila de encabezados (Sujeto, Sexo, Edad, tri_d1, tri_d2…). Usa la planilla descargada.',true); return; }
-  const H=rows[hi].map(c=>String(c||'').trim()), iS=H.findIndex(h=>/^sujeto$/i.test(h)), iX=H.findIndex(h=>/^sexo$/i.test(h)), iE=H.findIndex(h=>/^edad$/i.test(h));
-  const cols=H.map((h,i)=>{ const m=/^(\w+)_d(\d)$/i.exec(h); return m&&A.VAR[m[1]]? {i,k:m[1],d:+m[2]-1} : null; }).filter(Boolean);
-  const subs=[]; rows.slice(hi+1).forEach((r,ri)=>{ if(!r) return; const dias=[]; cols.forEach(c=>{ const v=num(r[c.i]); if(!isF(v)) return; (dias[c.d]=dias[c.d]||{})[c.k]=v; });
-    if(dias.filter(Boolean).length<2) return; const sx=String(r[iX]||'').trim().toUpperCase().slice(0,1);
-    subs.push({id:String((iS>=0&&r[iS])||'S'+(ri+1)),sexo:sx==='M'||sx==='F'?sx:'',edad:iE>=0&&isF(num(r[iE]))?num(r[iE]):null,dias:dias.map(d=>d||{})}); });
-  RS={sujetos:subs}; rsMsg(subs.length? `${subs.length} sujeto(s) leídos de la planilla.` : 'La planilla no tiene sujetos con datos en dos días.', subs.length<A.MIN_N); rsRender();
+  const isCode=c=>{ const m=/^(\w+?)_d(\d)(?:_m(\d))?$/.exec(String(c||'').trim()); return m&&A.VAR[m[1]]? m : null; };
+  const hi=rows.findIndex(r=>r&&r.some(isCode)); if(hi<0){ rsMsg('No encuentro la fila de códigos (sujeto, sexo, tri_d1_m1…). Usa la planilla maestra.',true); return; }
+  const H=rows[hi].map(c=>String(c||'').trim()), ix=n=>H.findIndex(h=>h.toLowerCase()===n), iS=ix('sujeto'), iX=ix('sexo'), iE=ix('edad'), iN=ix('nacimiento');
+  const cols=H.map((h,i)=>{ const m=isCode(h); return m? {i,k:m[1],d:+m[2]-1,m:m[3]?+m[3]-1:0} : null; }).filter(Boolean);
+  const subs=[], warns=[]; rows.slice(hi+1).forEach((r,ri)=>{ if(!r) return; if(typeof r[0]==='string'&&/^(Sujeto|Masa|Estatura)/.test(r[0])&&!isF(num(r[0]))) return;
+    const reps=[]; cols.forEach(c=>{ const v=num(r[c.i]); if(!isF(v)) return; const d=(reps[c.d]=reps[c.d]||{}); (d[c.k]=d[c.k]||[null,null,null])[c.m]=v; });
+    const dias=reps.map(d=>{ const o={}; Object.keys(d||{}).forEach(k=>{ const f=A.finalValue(d[k]); if(isF(f)) o[k]=f; }); return o; });
+    if(dias.filter(d=>d&&Object.keys(d).length).length<2) return; const sx=String(r[iX]||'').trim().toUpperCase().slice(0,1);
+    const fechas=dias.map((_,d)=>{ const j=ix('fecha_d'+(d+1)); return j>=0? parseDate(r[j]) : ''; });
+    const nac=iN>=0? parseDate(r[iN]) : '', age=nac&&fechas[0]? A.ageOf(dateOf(nac),dateOf(fechas[0])) : (iE>=0&&isF(num(r[iE]))?num(r[iE]):null);
+    const name=String((iS>=0&&r[iS]!=null&&r[iS]!=='')? r[iS] : 'S'+(subs.length+1)), fx=fechas.filter(Boolean);
+    if(fx.length>=2&&new Set(fx).size<fx.length) warns.push(`Fila ${hi+ri+2} (${name}): dos días con la misma fecha; el test-retest pide días distintos.`);
+    subs.push({id:name,sexo:sx==='M'||sx==='F'?sx:'',edad:age,fechas,dias:dias.map(d=>d||{})}); });
+  RS={sujetos:subs}; rsMsg((subs.length? `${subs.length} sujeto(s) leídos de la planilla.` : 'La planilla no tiene sujetos con datos en dos días.')+(warns.length?' '+warns.join(' '):''), subs.length<A.MIN_N||warns.length>0); rsRender();
 }
 $('rsFile').addEventListener('change',async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return;
   try{ const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}); rsFromRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true})); }catch(err){ rsMsg('No se pudo leer el archivo.',true); } });
@@ -1200,20 +1239,22 @@ function bmMap(rows,sex,side,cmdOn,title){
   order.forEach((v,i)=>{ const f=MAP.fig[sty+'_'+set+'_'+v], fw=BM.FIG_H*f.asp, x0=BM.COL+i*BM.SLOT+(BM.SLOT-fw)/2; slots[v]=[x0,BM.TOP,fw,BM.FIG_H,i];
     imgs.push(`<img src="${f.src}" alt="Vista ${v}" style="position:absolute;left:${(x0/W*100).toFixed(3)}%;top:${(BM.TOP/H*100).toFixed(3)}%;width:${(fw/W*100).toFixed(3)}%;height:${(BM.FIG_H/H*100).toFixed(3)}%">`); });
   rows.forEach(r=>{ const [tipo,view]=A.SITES[r.key], m=marks[view][r.key]; if(!m) return; const [x0,y0,fw,fh,col]=slots[view];
-    const [color,sym]=BM_STYLE[cmdOn&&r.estado?r.estado:'none'], px=x=>x0+x*fw, py=y=>y0+y*fh; let ax, ay;
-    if(m.x!=null){ ax=px(m.x); ay=py(m.y); shapes.push(`<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="6.5" fill="${color}" stroke="#fff" stroke-width="2.2"/>`); }
+    const quiet=!bmShows(r,cmdOn), [color,sym]=quiet? ['#a3a29c',''] : BM_STYLE[cmdOn&&r.estado?r.estado:'none'], px=x=>x0+x*fw, py=y=>y0+y*fh; let ax, ay;
+    if(m.x!=null){ ax=px(m.x); ay=py(m.y); shapes.push(`<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="${quiet?4.5:6.5}" fill="${color}" stroke="#fff" stroke-width="${quiet?1.6:2.2}"/>`); }
     else { const x1=px(m.x1), x2=px(m.x2), y=py(m.y), c=(m.c!=null?m.c:0.012)*fh, d=`M${x1.toFixed(1)},${y.toFixed(1)} Q${((x1+x2)/2).toFixed(1)},${(y+2*c).toFixed(1)} ${x2.toFixed(1)},${y.toFixed(1)}`;
-      shapes.push(`<path d="${d}" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${color}" stroke-width="3.6" stroke-linecap="round"${cmdOn&&r.estado==='no_disponible'?' stroke-dasharray="5 4"':''}/>`);
+      shapes.push(`<path d="${d}" fill="none" stroke="#fff" stroke-width="${quiet?4.5:6.5}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${color}" stroke-width="${quiet?2.2:3.6}" stroke-linecap="round"${cmdOn&&r.estado==='no_disponible'?' stroke-dasharray="5 4"':''}/>`);
       ax=col===0?x1:x2; ay=y; }
-    labels[col].push([ay,Object.assign({},r,{ax,ay,color,sym})]); });
+    if(!quiet) labels[col].push([ay,Object.assign({},r,{ax,ay,color,sym})]); });
   [0,1].forEach(col=>{ if(!labels[col].length) return; bmSpread(labels[col],4,H-4).forEach(([y,r])=>{ const right=col===1, tx=right?W-BM.COL+18:BM.COL-18, an=right?'start':'end', lx=right?W-BM.COL+12:BM.COL-12, ly=y+BM.LINE-4;
     shapes.push(`<polyline points="${r.ax.toFixed(1)},${r.ay.toFixed(1)} ${(lx+(right?-10:10)).toFixed(1)},${ly.toFixed(1)} ${lx.toFixed(1)},${ly.toFixed(1)}" fill="none" stroke="#8a8984" stroke-width="1"/>`);
     const u=r.unidad, l2=`${bmFmt(r.anterior,r.dec)} → ${bmFmt(r.actual,r.dec)} ${u}`, l3=`${bmFmt(r.delta,r.dec,true)} ${u}`+(cmdOn?` · ${r.corto}`:'');
     shapes.push(`<text x="${tx}" y="${(y+BM.LINE).toFixed(1)}" text-anchor="${an}" font-size="13" fill="#15202e"><tspan font-weight="700">${esc(r.nombre)}</tspan><tspan x="${tx}" dy="${BM.LINE}" font-size="12" fill="#3d4a5a">${esc(l2)}</tspan><tspan x="${tx}" dy="${BM.LINE}" font-size="12">${cmdOn?`<tspan fill="${r.color}" font-weight="700">${r.sym} </tspan>`:''}<tspan font-weight="700">${esc(l3)}</tspan></tspan></text>`); }); });
   return `<div class="bmap" style="position:relative;width:100%;height:0;padding-bottom:${(H/W*100).toFixed(3)}%;background:#fff">${imgs.join('')}<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(title||'')}" style="position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif">${shapes.join('')}</svg></div>`;
 }
+// ¿lleva valor en el mapa? con CMD95, solo los cambios que lo superan; sin CMD95, todos (igual que bodymap.shows_value)
+const bmShows=(r,cmdOn)=>!cmdOn||r.estado==='aumento'||r.estado==='disminucion';
 function bmLegend(cmdOn){ if(!cmdOn) return '<p class="note">CMD95 desactivado por el profesional: se muestran los valores y su diferencia, sin interpretarlos frente al error de medida.</p>';
-  return '<p class="note" style="display:flex;gap:14px;flex-wrap:wrap">'+[['aumento','Aumento que supera el CMD95'],['disminucion','Disminución que supera el CMD95'],['no_supera','No supera el CMD95'],['no_disponible','CMD95 no disponible']].map(([s,t])=>`<span><b style="color:${BM_STYLE[s][0]}">${BM_STYLE[s][1]}</b> ${t}</span>`).join('')+'</p>'; }
+  return '<p class="note" style="display:flex;gap:14px;flex-wrap:wrap">'+[['aumento','Aumento que supera el CMD95'],['disminucion','Disminución que supera el CMD95'],['no_supera','No supera el CMD95'],['no_disponible','CMD95 no disponible']].map(([s,t])=>`<span><b style="color:${BM_STYLE[s][0]}">${BM_STYLE[s][1]}</b> ${t}</span>`).join('')+'<span><b style="color:#a3a29c">●</b> En el mapa, en gris y sin valor: no supera el CMD95 o no hay CMD95 (detalle en la tabla)</span></p>'; }
 function bmTable(rows,cmdOn,cls){ if(!rows.length) return ''; const n=cls==='n'?'n':'num', d0=rows[0].fechaAnterior, d1=rows[0].fechaActual, same=rows.every(r=>r.fechaAnterior===d0&&r.fechaActual===d1);
   return `<table class="${cls==='n'?'':'res bmt'}"><thead><tr><th>Sitio</th><th>Vista · lado</th><th class="${n}">Anterior${same?'<br><small>'+esc(fdate(d0))+'</small>':''}</th><th class="${n}">Actual${same?'<br><small>'+esc(fdate(d1))+'</small>':''}</th><th class="${n}">Cambio</th>${cmdOn?`<th class="${n}">CMD95</th><th>Interpretación</th>`:''}</tr></thead><tbody>`+
     rows.map(r=>{ const [c,s]=BM_STYLE[cmdOn&&r.estado?r.estado:'none']; return `<tr><td class="bmt-s">${esc(r.nombre)}</td><td data-l="Vista · lado"><span>${esc(r.vista)}</span></td><td class="${n}" data-l="Anterior"><span>${bmFmt(r.anterior,r.dec)}<span class="bmt-u"> ${esc(r.unidad)}</span></span></td><td class="${n}" data-l="Actual"><span>${bmFmt(r.actual,r.dec)}<span class="bmt-u"> ${esc(r.unidad)}</span></span></td><td class="${n}" data-l="Cambio"><b>${bmFmt(r.delta,r.dec,true)} ${esc(r.unidad)}</b></td>${cmdOn?`<td class="${n}" data-l="CMD95"><span>${r.cmd95!=null?'±'+bmFmt(r.cmd95,r.dec)+' '+esc(r.unidad):'–'}</span></td><td data-l="Interpretación"><span><b style="color:${c}">${s}</b> ${esc(r.texto)}</span></td>`:''}</tr>`; }).join('')+'</tbody></table>'; }
@@ -1222,7 +1263,8 @@ function cmpMapRows(T){ const {p}=cmpProt(), side=(p&&p.side)||'derecho', keys=O
   return {side,rows:A.siteChanges(CMP.map(e=>({V:e.V,date:e.date})),T.tem,T.cmdOn,keys,CMP_MAPREF,side)}; }
 function cmpMapHTML(T,cls){ const {side,rows}=cmpMapRows(T), sex=(CMP[CMP.length-1]||{}).sexo||''; let h='';
   [['pliegue','Pliegues cutáneos'],['perimetro','Perímetros']].forEach(([t,title])=>{ const rs=rows.filter(r=>r.tipo===t); if(!rs.length) return;
-    h+=`<h3>${title}</h3>${bmMap(rs,sex,side,T.cmdOn,'Mapa corporal · '+title)}<div class="${cls==='n'?'':'tablewrap'}">${bmTable(rs,T.cmdOn,cls)}</div>`; });
+    const none=T.cmdOn&&!rs.some(r=>bmShows(r,true));
+    h+=`<h3>${title}${none?' <span class="note" style="font-weight:400">· ningún sitio supera el CMD95</span>':''}</h3>${bmMap(rs,sex,side,T.cmdOn,'Mapa corporal · '+title)}<div class="${cls==='n'?'':'tablewrap'}">${bmTable(rs,T.cmdOn,cls)}</div>`; });
   return h? h+bmLegend(T.cmdOn) : ''; }
 $('cmpMapRef').addEventListener('click',e=>{ const b=e.target.closest('[data-r]'); if(!b) return; CMP_MAPREF=b.dataset.r; [...$('cmpMapRef').children].forEach(x=>x.setAttribute('aria-pressed',x===b)); renderCompare(); });
 
@@ -1300,8 +1342,8 @@ function renderCompare(){
   $('cmpPanels').innerHTML=sel.map(k=>`<div class="smp"><div class="ech" id="pn_${k}" role="img" style="height:250px" aria-label="${esc(MET[k].label)}"></div><button class="btn sm smpng" data-png="pn_${k}">PNG</button></div>`).join('')||'<p class="note">Elige variables con «Elegir variables».</p>';
   sel.forEach(k=>PNGT['pn_'+k]=MET[k].label+(MET[k].unit?' ('+MET[k].unit+')':''));
   // somatotipo (tabla original)
-  $('cmpSTable').innerHTML=`<thead><tr><th>Evaluación</th><th class="num">Somatotipo</th><th class="num">X</th><th class="num">Y</th><th class="num">SDD vs anterior</th><th class="num">SAD vs anterior</th></tr></thead><tbody>`+E.map((e,i)=>{ const p=E[i-1];
-    return `<tr><td style="color:${e.col};font-weight:600">${esc(e.label)}</td><td class="num">${e.S.ok?fmt(e.S.endo,1)+'–'+fmt(e.S.meso,1)+'–'+fmt(e.S.ecto,1):'–'}</td><td class="num">${e.S.ok?fmt(e.S.X,2):'–'}</td><td class="num">${e.S.ok?fmt(e.S.Y,2):'–'}</td><td class="num">${p&&p.S.ok&&e.S.ok?fmt(A.sdd(e.S,p.S),2):'–'}</td><td class="num">${p&&p.S.ok&&e.S.ok?fmt(A.sad(e.S,p.S),2):'–'}</td></tr>`; }).join('')+'</tbody>';
+  $('cmpSTable').innerHTML=`<thead><tr><th>Visita · fecha</th><th class="num">Somatotipo</th><th class="num">X</th><th class="num">Y</th><th class="num">SDD vs anterior</th><th class="num">SAD vs anterior</th></tr></thead><tbody>`+E.map((e,i)=>{ const p=E[i-1];
+    return `<tr><td style="color:${e.col};font-weight:600">${i+1} · ${esc(e.label)}</td><td class="num">${e.S.ok?fmt(e.S.endo,1)+'–'+fmt(e.S.meso,1)+'–'+fmt(e.S.ecto,1):'–'}</td><td class="num">${e.S.ok?fmt(e.S.X,2):'–'}</td><td class="num">${e.S.ok?fmt(e.S.Y,2):'–'}</td><td class="num">${p&&p.S.ok&&e.S.ok?fmt(A.sdd(e.S,p.S),2):'–'}</td><td class="num">${p&&p.S.ok&&e.S.ok?fmt(A.sad(e.S,p.S),2):'–'}</td></tr>`; }).join('')+'</tbody>';
   const sOk=E.filter(e=>e.S.ok);
   $('cmpSNote').textContent= sOk.length>1? `Desplazamiento total (primera → última): SDD ${fmt(A.sdd(sOk[sOk.length-1].S,sOk[0].S),2)} · SAD ${fmt(A.sad(sOk[sOk.length-1].S,sOk[0].S),2)}. SDD ≥ 2 o SAD ≥ 1 indican somatotipos diferentes.` : '';
   const sec=cmpSections();
@@ -1348,9 +1390,9 @@ function cmpCompE(el){
   const E=CMP, KS=[['adip','Masa adiposa'],['musc','Masa muscular'],['osea','Masa ósea'],['resid','Masa residual'],['piel','Masa de piel']];
   if(!E.some(e=>e.K.ok)) return echEmpty(el,'Sin fraccionamiento de Kerr en estas evaluaciones');
   const pct=CMPU==='pct', ch=ech(el,()=>cmpCompE(el)); el.__draw=t=>cmpCompE(t);
-  ch.setOption({animation:!SNAP,legend:{top:0,textStyle:{color:C.muted,fontFamily:EF.sans,fontSize:11.5},itemWidth:12,itemHeight:10},
+  ch.setOption({animation:!SNAP,legend:{bottom:0,textStyle:{color:C.muted,fontFamily:EF.sans,fontSize:11.5},itemWidth:12,itemHeight:10},
     tooltip:echTip({trigger:'axis',axisPointer:{type:'shadow'},formatter:ps=>{ const e=E[ps[0].dataIndex]; return tBox(esc(fdate(e.date)),C.ink,e.K.ok?KS.map(([k,n])=>tRow(n,fmt(e.K.by[k].kg,2)+' kg · '+fmt(e.K.by[k].pctPeso,1)+' %',C[k])):[tRow('Sin datos','')]); }}),
-    grid:{left:8,right:8,top:56,bottom:4,containLabel:true},
+    grid:{left:8,right:8,top:30,bottom:36,containLabel:true},
     xAxis:{type:'category',data:E.map(e=>fdate(e.date)),axisLine:{lineStyle:{color:C.line}},axisTick:{show:false},axisLabel:{color:C.muted,fontFamily:EF.mono,fontSize:10.5}},
     yAxis:Object.assign(echAxis(),{type:'value',name:pct?'% del peso':'kg',nameTextStyle:{color:C.muted,fontFamily:EF.mono}}),
     series:KS.map(([k,n])=>({type:'bar',name:n,stack:'m',barMaxWidth:70,data:E.map(e=>e.K.ok?(pct?e.K.by[k].pctPeso:e.K.by[k].kg):null),
@@ -1377,7 +1419,7 @@ function drawCmpMass(c){ if(isEch(c)) cmpCompE(c); }
 function drawCompare(){ if(CMP.length<2||!TRK) return;
   [...$('cmpPanels').querySelectorAll('.ech')].forEach(el=>panelE(el,el.id.slice(3)));
   cmpCompE($('cmpMass')); cmpSkinE($('cmpSkin'));
-  if(!$('cmpSomaBox').hidden) drawSomaCore($('cmpSoma'),cmpSomaPts(),{mode:'path',empty:'Sin somatotipo en estas evaluaciones'});
+  if(!$('cmpSomaBox').hidden){ const P=cmpSomaPts(); drawSomaCore($('cmpSoma'),P,{mode:'path',legend:cmpSomaLegend(P),zoom:CMP_SZ,empty:'Sin somatotipo en estas evaluaciones'}); }
   if(!$('cmpPhBox').hidden) PH_GROUPS.forEach(([g])=>drawProfileMulti($('cph_'+g),cmpPhSeries(g))); }
 PNGT.cmpMass='Composición en 5 componentes'; PNGT.cmpSoma='Somatocarta · evolución'; PNGT.cmpSkin='Pliegues cutáneos por sitio';
 
@@ -1408,6 +1450,7 @@ function buildCmpReport(){
     o.pn=sec.indexOf('paneles')>=0? panels.map(k=>({k,u:echSnap(d=>panelE(d,k),360,230)})) : [];
     o.comp=sec.indexOf('kerr')>=0&&E.some(e=>e.K.ok)? echSnap(d=>{ const k=CMPU; CMPU='kg'; cmpCompE(d); CMPU=k; },700,300) : '';
     o.skin=sec.indexOf('pliegues')>=0&&PROTO.S8.some(k=>E.some(e=>isF(e.V[k])))? echSnap(d=>cmpSkinE(d),700,330) : '';
+    o.somaZ=sec.indexOf('soma')>=0&&E.filter(e=>e.S.ok).length>1? echSnap(d=>somaE(d,cmpSomaPts(),{mode:'path',zoom:true}),360,420) : '';
     EXPORT_SCALE=2;
     const off=(wpx,hpx,fn)=>{ const c=document.createElement('canvas'); c.style.cssText=`position:fixed;left:-9999px;top:0;width:${wpx}px;height:${hpx}px`; document.body.appendChild(c); fn(c); const u=c.toDataURL('image/png'); c.remove(); return u; };
     o.soma=sec.indexOf('soma')>=0&&E.some(e=>e.S.ok)? off(540,470,c=>drawSomaCore(c,cmpSomaPts(),{mode:'path'})) : '';
@@ -1439,7 +1482,8 @@ function buildCmpReport(){
   if(img.comp||img.skin) pages.push(`<section class="rp">${head}${img.comp?`<h2>Composición corporal en 5 componentes (Kerr, 1988)</h2><img src="${img.comp}" alt="Composición en 5 componentes">`:''}
     ${img.skin?`<h2>Pliegues cutáneos, sitio por sitio</h2><img src="${img.skin}" alt="Pliegues por sitio"><p class="note">A la derecha: Δ primera → última evaluación y su CMD95 («real» si lo supera).</p>`:''}${FOOT}</section>`);
   if(img.soma){ const st=$('cmpSTable').outerHTML.replace(/class="num"/g,'class="n"').replace(/ id="cmpSTable"/,'');
-    pages.push(`<section class="rp">${head}<h2>Somatotipo: evolución en la somatocarta</h2>${leg}<div style="display:flex;justify-content:center"><img src="${img.soma}" alt="Somatocarta" style="width:540px"></div>${st}<p class="note">${esc($('cmpSNote').textContent)}</p>${FOOT}</section>`); }
+    const sl=`<div style="display:flex;gap:14px;flex-wrap:wrap;justify-content:center;font-size:11px;margin:2px 0 8px">${cmpSomaPts().map(p=>`<span style="display:inline-flex;align-items:center;gap:5px"><i style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:${p.col};color:#fff;font-style:normal;font-weight:700;font-size:9.5px">${p.num}</i>${esc(p.tipName.replace(/^\d+ · /,''))}</span>`).join('')}</div>`;
+    pages.push(`<section class="rp">${head}<h2>Somatotipo: evolución en la somatocarta</h2><div style="display:flex;justify-content:center;gap:10px;align-items:flex-start"><img src="${img.soma}" alt="Somatocarta" style="width:${img.somaZ?380:540}px">${img.somaZ?`<figure style="margin:0"><img src="${img.somaZ}" alt="Detalle de la trayectoria" style="width:300px"><figcaption class="note" style="text-align:center">Detalle de la trayectoria</figcaption></figure>`:''}</div>${sl}${st}<p class="note">${esc($('cmpSNote').textContent)}</p>${FOOT}</section>`); }
   if(img.ph.length) pages.push(`<section class="rp">${head}<h2>Proporcionalidad Phantom: comparación de perfiles</h2>${leg}<p class="note">Puntajes z respecto del Phantom (170,18 cm); franja gris ±1.</p><div class="phg">${img.ph.map(p=>`<figure><h3>${p.t}</h3><img src="${p.img}" alt="${p.t}"></figure>`).join('')}</div>${FOOT}</section>`);
   const notes=$('cmpNotes').value.replace(/\s+$/,''), lines=$('cmpBoxLines').checked;
   const used=ALLV.filter(k=>E.some(e=>isF(e.V[k])));
@@ -1458,11 +1502,11 @@ $('cmpCsv').addEventListener('click',()=>{ if(CMP.length<2) return; const T=trac
   saveFile(`seguimiento_${slug(CMP[0].name)}.csv`,new Blob(['﻿'+rows.map(r=>r.map(q).join(';')).join('\r\n')],{type:'text/csv'})); });
 
 // ---------- arranque ----------
-$('fVer').textContent=APP_VERSION; $('fCite').textContent=HOWTOCITE; loadBrand(); brandDefaults(); loadETM(); loadEvs(); renderEvs(); $('rsFecha').value=new Date().toISOString().slice(0,10); buildMeasureTable(); loadProts(); renderComps(); renderETM(); readColors(); compute(); renderDB(); curTag();
+$('fVer').textContent=APP_VERSION; $('fCite').textContent=HOWTOCITE; loadBrand(); brandDefaults(); loadETM(); loadEvs(); renderEvs(); renderRsVars(); $('rsFecha').value=new Date().toISOString().slice(0,10); buildMeasureTable(); loadProts(); renderComps(); renderETM(); readColors(); compute(); renderDB(); curTag();
 $('oAdj').addEventListener('change',renderDB);
 if(window.matchMedia){ const mq=window.matchMedia('(prefers-color-scheme: dark)'); const u=()=>{readColors();draw();}; mq.addEventListener?mq.addEventListener('change',u):mq.addListener(u); }
 window.addEventListener('resize',()=>draw());
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>draw());
-window.__A={get PROT(){return PROT}, get TRK(){return TRK}, buildCmpReport:()=>buildCmpReport(), setProt:id=>setProt(protById(id)), get CMP(){return CMP}, dbAll:()=>dbAll(),get ETM(){return ETM}, get EVS(){return EVS}, set EVS(v){EVS=v; saveEvs(); renderEvs();}, relReport:(ev,s)=>buildRelReport(ev,s), get R(){return R}, loadFile, compute, get M(){return M}, set M(v){M=v}, fill:fillMeasureInputs, report:()=>buildReport()};
+window.__A={get PROT(){return PROT}, get TRK(){return TRK}, buildCmpReport:()=>buildCmpReport(), setProt:id=>setProt(protById(id)), get CMP(){return CMP}, dbAll:()=>dbAll(),get ETM(){return ETM}, get EVS(){return EVS}, set EVS(v){EVS=v; saveEvs(); renderEvs();}, relReport:(ev,s)=>buildRelReport(ev,s), trColumns:(k,d,r)=>trColumns(k,d,r), trLabel:c=>trLabel(c), rsFromRows:r=>rsFromRows(r), get RS(){return RS}, TR_MARK, get R(){return R}, loadFile, compute, get M(){return M}, set M(v){M=v}, fill:fillMeasureInputs, report:()=>buildReport()};
 })();
 

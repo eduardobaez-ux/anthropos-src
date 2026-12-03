@@ -146,8 +146,10 @@ y Anthropos calcula su **error típico** (Hopkins, 2000, *Sports Med* 30(1):1-15
 - IC 90 % del TE (χ²), CCI(3,1) y CMD95 por variable; también el TE **directo** de Σ6, masas de Kerr,
   somatotipo e índices cuando el estudio tiene sexo y edad de los sujetos.
 
-El estudio se arma detectando pares en la base (mismo evaluado medido dos veces con 1–14 días de
-diferencia) o pegando/cargando la planilla de test-retest. En el seguimiento se elige el evaluador
+El estudio se arma con la **planilla maestra test-retest** (descargable desde «Evaluadores · fiabilidad»
+con las variables que elijas, 2 o 3 días y 1 a 3 medidas por variable y día; al subirla, cada día toma
+el valor final ISAK de sus réplicas), detectando pares en la base (mismo evaluado medido dos veces con
+1–14 días de diferencia) o pegando los datos. La planilla es la misma en escritorio y en la web. En el seguimiento se elige el evaluador
 (por defecto, el de las evaluaciones) y se puede **desactivar el CMD**: los cambios se muestran
 entonces sin juzgar si superan el error.
 
@@ -180,6 +182,8 @@ usan las mismas filas.
   Se pueden ajustar a mano sin editar las imágenes; `tools/mapa_sitios.py --revisar` valida ubicación
   (sobre la silueta, arcos de borde a borde) y lateralidad, y dibuja una lámina de control.
 - El lado de medición (derecho ISAK o izquierdo) se elige en el protocolo.
+- Con el CMD95 activado, el mapa solo rotula los sitios cuyo cambio lo supera; los demás quedan como
+  marca gris sin valor (su detalle está en la tabla). Sin CMD95 se rotulan todos.
 
 ### Perfiles por edad: niños y jóvenes, adulto mayor
 

@@ -147,18 +147,18 @@ def change_table(T: Tracking, keys=SUMMARY):
 
 def soma_table(T: Tracking):
     rows, prev = [], None
-    for e in T.evals:
+    for vis, e in enumerate(T.evals, start=1):
         S = E.somatotype(e.V)
         if not S["ok"]:
             continue
         sdd = E.sdd(S, prev) if prev else None
         sad = E.sad(S, prev) if prev else None
-        rows.append(f'<tr><td>{e.label}</td><td class="n">{C.fmt(S["endo"], 2)}</td><td class="n">{C.fmt(S["meso"], 2)}</td>'
+        rows.append(f'<tr><td><b>{vis}</b> · {e.label}</td><td class="n">{C.fmt(S["endo"], 2)}</td><td class="n">{C.fmt(S["meso"], 2)}</td>'
                     f'<td class="n">{C.fmt(S["ecto"], 2)}</td><td>{esc(S["cls"])}</td>'
                     f'<td class="n">{C.fmt(sdd, 2)}</td><td class="n">{C.fmt(sad, 2)}</td>'
                     f'<td>{"<span class=\"chip real\">diferente</span>" if sad is not None and sad >= 1 else ""}</td></tr>')
         prev = S
-    return ('<table><thead><tr><th>Fecha</th><th class="n">Endo</th><th class="n">Meso</th><th class="n">Ecto</th>'
+    return ('<table><thead><tr><th>Visita · fecha</th><th class="n">Endo</th><th class="n">Meso</th><th class="n">Ecto</th>'
             '<th>Categoría</th><th class="n">SDD vs anterior</th><th class="n">SAD vs anterior</th><th></th></tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table>')
 
@@ -223,6 +223,9 @@ def body_map_section(T: Tracking, N=None, ref="prev") -> str:
         if not rs:
             continue
         draw = [r for r in rs if r["key"] not in bad]
+        n_val = sum(BM.shows_value(r, T.cmd_on) for r in draw)
+        if T.cmd_on and not n_val:
+            title += ' <span style="font-weight:400;color:var(--muted);font-size:12.5px">· ningún sitio supera el CMD95</span>'
         out.append(f'<div class="keep"><h3>{title}</h3>'
                    + BM.svg_map(draw, last.sex, tipo, side, cmd_on=T.cmd_on, title=f"Mapa corporal · {title}")
                    + "</div>" + BM.table_html(rs, T.cmd_on))
@@ -483,10 +486,10 @@ def _comparative_report(T: Tracking, opt: Options | None = None, notes="", brand
                  'y su CMD95 (o «real» si lo supera).</p>' + _fig(C.skinfold_dumbbell(T)) + "</section>")
 
     pts = []
-    for e, c in zip(evs, cols):
+    for vis, (e, c) in enumerate(zip(evs, cols), start=1):
         S = E.somatotype(e.V)
         if S["ok"]:
-            pts.append(dict(S, label=e.label, color=c))
+            pts.append(dict(S, label=e.label, color=c, num=vis))
     if "soma" in sections and pts:
         b.append(N.h2("Somatotipo de Heath-Carter") +
                  '<div class="grid2">' + _fig(C.somatochart(pts, title="Somatocarta", height=520,

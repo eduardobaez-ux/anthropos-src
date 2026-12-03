@@ -112,3 +112,39 @@ def test_pairs_from_database():
     assert len(subs) == 6 and all(len(s["dias"]) == 2 for s in subs)
     assert RL.from_evaluations(evs, max_days=3) == []
     assert RL.from_evaluations(evs, evaluator="Otro") == []
+
+
+def test_master_template_roundtrip():
+    """Planilla maestra: se genera con las variables elegidas, se completa y se lee (valor final ISAK por día)."""
+    import io
+    import openpyxl
+    data = RL.build_template(["peso", "tri", "brel"], days=2, reps=3, n=6, evaluator="Prueba")
+    wb = openpyxl.load_workbook(io.BytesIO(data))
+    ws = wb.active
+    cols = [c.value for c in ws[2]]
+    assert cols[:6] == ["sujeto", "sexo", "nacimiento", "edad", "fecha_d1", "fecha_d2"]
+    assert "tri_d2_m3" in cols and "cab_d1_m1" not in cols and wb["Instrucciones"]["A1"].value
+    for i in range(6):
+        r = 4 + i
+        vals = {"sujeto": f"P{i}", "sexo": "M", "nacimiento": "2004-05-01", "fecha_d1": "2026-11-02",
+                "fecha_d2": "2026-11-09"}
+        for k, b in (("peso", 70), ("tri", 9), ("brel", 31)):
+            for d in (1, 2):
+                for m, dv in zip((1, 2, 3), (0.0, 0.4, 0.1)):
+                    vals[f"{k}_d{d}_m{m}"] = b + i + dv + (0.2 if d == 2 else 0)
+        for j, c in enumerate(cols, start=1):
+            if c in vals:
+                ws.cell(r, j, vals[c])
+    buf = io.BytesIO()
+    wb.save(buf)
+    subs, warns = RL.parse_template(buf.getvalue())
+    assert not warns and len(subs) == 6
+    s0 = subs[0]
+    assert s0["dias"][0]["tri"] == pytest.approx(9.1)                   # mediana de 9,0 · 9,4 · 9,1
+    assert s0["dias"][1]["tri"] == pytest.approx(9.3)
+    assert s0["sexo"] == "M" and 22 < s0["edad"] < 23 and s0["fechas"] == ["2026-11-02", "2026-11-09"]
+    assert RL.analyze({"sujetos": subs})["n"] == 6
+    # formato antiguo «tri_d1» (una medida por día) también se acepta
+    old = [["sujeto", "sexo", "edad", "tri_d1", "tri_d2"]] + [[f"S{i}", "F", 20, 10 + i, 10.2 + i] for i in range(5)]
+    subs2, _ = RL.parse_rows(old)
+    assert len(subs2) == 5 and subs2[0]["dias"][1]["tri"] == pytest.approx(10.2)

@@ -235,20 +235,23 @@ def svg_map(rows: list[dict], sex: str, kind: str, side: str = "derecho", positi
         if not m:
             continue
         x0, y0, fw, fh, col = slots[view]
-        color, sym = STATE_STYLE[r["estado"] if cmd_on else None]
+        quiet = not shows_value(r, cmd_on)     # sin cambio real: marca gris, sin etiqueta (detalle en la tabla)
+        color, sym = ("#a3a29c", "") if quiet else STATE_STYLE[r["estado"] if cmd_on else None]
         px = lambda x: x0 + x * fw  # noqa: E731
         py = lambda y: y0 + y * fh  # noqa: E731
         if "x" in m:
             ax, ay = px(m["x"]), py(m["y"])
-            shapes.append(f'<circle cx="{ax:.1f}" cy="{ay:.1f}" r="6.5" fill="{color}" stroke="#fff" stroke-width="2.2"/>')
+            shapes.append(f'<circle cx="{ax:.1f}" cy="{ay:.1f}" r="{4.5 if quiet else 6.5}" fill="{color}" stroke="#fff" '
+                          f'stroke-width="{1.6 if quiet else 2.2}"/>')
         else:
             x1, x2, y, c = px(m["x1"]), px(m["x2"]), py(m["y"]), m.get("c", 0.012) * fh
             d = f"M{x1:.1f},{y:.1f} Q{(x1 + x2) / 2:.1f},{y + 2 * c:.1f} {x2:.1f},{y:.1f}"
-            shapes.append(f'<path d="{d}" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/>'
-                          f'<path d="{d}" fill="none" stroke="{color}" stroke-width="3.6" stroke-linecap="round"'
+            shapes.append(f'<path d="{d}" fill="none" stroke="#fff" stroke-width="{4.5 if quiet else 6.5}" stroke-linecap="round"/>'
+                          f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{2.2 if quiet else 3.6}" stroke-linecap="round"'
                           f'{" stroke-dasharray=&quot;5 4&quot;" if r["estado"] == "no_disponible" and cmd_on else ""}/>')
             ax, ay = (x1 if col == 0 else x2), y
-        labels[col].append((ay, dict(r, ax=ax, ay=ay, color=color, sym=sym)))
+        if not quiet:
+            labels[col].append((ay, dict(r, ax=ax, ay=ay, color=color, sym=sym)))
     for col, items in labels.items():
         if not items:
             continue
@@ -279,6 +282,11 @@ def svg_map(rows: list[dict], sex: str, kind: str, side: str = "derecho", positi
             f'{"".join(imgs)}{svg}</div>')
 
 
+def shows_value(r: dict, cmd_on: bool) -> bool:
+    """¿Lleva valor en el mapa? Con CMD95: solo los cambios que lo superan. Sin CMD95: todos."""
+    return (not cmd_on) or r["estado"] in ("aumento", "disminucion")
+
+
 def legend_html(cmd_on: bool) -> str:
     if not cmd_on:
         return ('<p class="note">CMD95 desactivado por el profesional: se muestran los valores y su diferencia, '
@@ -286,7 +294,9 @@ def legend_html(cmd_on: bool) -> str:
     items = [("aumento", "Aumento que supera el CMD95"), ("disminucion", "Disminución que supera el CMD95"),
              ("no_supera", "No supera el CMD95"), ("no_disponible", "CMD95 no disponible")]
     return ('<p class="note" style="display:flex;gap:16px;flex-wrap:wrap">' + "".join(
-        f'<span><b style="color:{STATE_STYLE[s][0]}">{STATE_STYLE[s][1]}</b> {t}</span>' for s, t in items) + "</p>")
+        f'<span><b style="color:{STATE_STYLE[s][0]}">{STATE_STYLE[s][1]}</b> {t}</span>' for s, t in items)
+        + '<span><b style="color:#a3a29c">●</b> En el mapa, en gris y sin valor: no supera el CMD95 o no hay CMD95 '
+          '(detalle en la tabla)</span></p>')
 
 
 def table_html(rows: list[dict], cmd_on: bool) -> str:

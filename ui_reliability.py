@@ -272,7 +272,22 @@ def render(opt, brand):
         n_ = meta["n"]
         st.caption(f"Con {n_} sujetos y 2 días, el IC 90 % del error típico va de ≈ {C.fmt(math_ci(n_)[0], 2)}× a "
                    f"{C.fmt(math_ci(n_)[1], 2)}× el valor estimado. Cada día usa el valor final de sus réplicas (M1–M3).")
-        keys = [k for g in GROUPS if g["id"] in meta["grupos"] for k, *_ in g["vars"]]
+        gkeys = [k for g in GROUPS if g["id"] in meta["grupos"] for k, *_ in g["vars"]]
+        prev = [k for k in meta.get("vars") or gkeys if k in gkeys]
+        meta["vars"] = st.multiselect("Ajusta las variables del estudio", gkeys, default=prev or gkeys,
+                                      format_func=lambda k: f"{VAR[k].name} ({VAR[k].unit})", key=f"v_{sel}_{','.join(meta['grupos'])}")
+        keys = [k for k in gkeys if k in meta["vars"]]
+        st.markdown("**Planilla maestra**: descárgala con estas variables, regístrala en terreno y súbela en el paso 2.")
+        a, b, c = st.columns([1, 1, 2])
+        meta["reps"] = a.selectbox("Medidas por variable y día", [1, 2, 3], index=[1, 2, 3].index(meta.get("reps", 2)),
+                                   key=f"rp_{sel}", help="Con 2 se usa la media; con 3, la mediana (ISAK).")
+        nfil = b.number_input("Filas de sujetos", 5, 200, max(int(meta["n"]), 20), key=f"nf_{sel}")
+        c.write("")
+        c.download_button("⬇ Planilla maestra test-retest (.xlsx)",
+                          RL.build_template(keys, meta["dias"], meta["reps"], int(nfil), ev["nombre"]) if keys else b"",
+                          f"planilla_test-retest_{store.athlete_key(ev['nombre']).replace(' ', '_')}.xlsx",
+                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", disabled=not keys,
+                          key=f"tpl_{sel}", width="stretch")
         if ss.get(dk) is None or ss[dk]["keys"] != keys or len(ss[dk]["subj"]) != n_ or len(ss[dk]["days"]) != meta["dias"]:
             ss[dk] = _resize(ss[dk], keys, n_, meta["dias"]) if ss.get(dk) else _blank(keys, n_, meta["dias"])
         return
@@ -283,8 +298,26 @@ def render(opt, brand):
         return
 
     if step.startswith("2"):
-        src = st.radio("Origen de los datos", ["Ingresar o pegar desde Excel", "Detectar pares en la base de evaluaciones"],
+        src = st.radio("Origen de los datos", ["Cargar la planilla maestra completada", "Ingresar o pegar desde Excel",
+                                               "Detectar pares en la base de evaluaciones"],
                        horizontal=True, key=f"src_{sel}")
+        if src.startswith("Cargar"):
+            up = st.file_uploader("Planilla maestra completada (.xlsx o .csv)", type=["xlsx", "csv"], key=f"up_{sel}")
+            if up:
+                subs, warns = RL.parse_template(up.getvalue())
+                for w in warns:
+                    st.warning(w)
+                if subs:
+                    ks = [k for k in VAR if any(k in d for s_ in subs for d in s_["dias"])]
+                    nd = max(len(s_["dias"]) for s_ in subs)
+                    st.caption(f"{len(subs)} sujeto(s) · {nd} días · {len(ks)} variables: "
+                               + ", ".join(VAR[k].name for k in ks[:12]) + ("…" if len(ks) > 12 else ""))
+                    if st.button(f"Usar estos {len(subs)} sujetos", type="primary", key=f"usetpl_{sel}"):
+                        ss[dk] = _draft_from_subjects(subs, ks, nd)
+                        meta.update(n=max(len(subs), 5), dias=nd)
+                        ss[f"ver_{sel}"] = ss.get(f"ver_{sel}", 0) + 1
+                        st.toast("Planilla cargada: revisa los datos y pasa al paso 3")
+                        st.rerun()
         if src.startswith("Detectar"):
             a, b = st.columns([2, 1])
             maxd = a.slider("Días máximos entre las dos evaluaciones de un mismo sujeto", 1, 30, 14, key=f"mx_{sel}")

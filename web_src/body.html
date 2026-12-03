@@ -115,12 +115,15 @@
           <button class="btn sm" id="rsDetect">A · Detectar pares en la base</button>
         </div>
         <div class="opts">
-          <label>Variables de la planilla <select id="rsGroups"><option value="bas,pl,pe">Básicas, pliegues y perímetros</option><option value="bas,pl,pe,di,lo">Todas</option><option value="bas,pl">Básicas y pliegues</option><option value="pl">Solo pliegues</option></select></label>
-          <button class="btn sm" id="rsTpl">B · Descargar planilla (.xlsx)</button>
+          <label>Variables de la planilla <select id="rsGroups"><option value="prot">Las del protocolo actual</option><option value="bas,pl,pe">Básicas, pliegues y perímetros</option><option value="bas,pl,pe,di,lo">Todas</option><option value="bas,pl">Básicas y pliegues</option><option value="pl">Solo pliegues</option></select></label>
+          <label>Días <select id="rsDays"><option value="2">2</option><option value="3">3</option></select></label>
+          <label>Medidas por variable y día <select id="rsReps"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
+          <button class="btn sm" id="rsTpl">B · Descargar planilla maestra (.xlsx)</button>
           <label class="btn sm" style="cursor:pointer">Cargar planilla completada<input type="file" id="rsFile" accept=".xlsx,.xls,.csv" hidden></label>
         </div>
+        <details id="rsVarsBox"><summary class="note">Ajustar las variables de la planilla maestra</summary><div class="chips" id="rsVars" style="margin-top:6px"></div></details>
         <details><summary class="note">Pegar desde Excel</summary>
-          <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px"><textarea id="rsPaste" placeholder="Copia la planilla completa, con su fila de encabezados (Sujeto, Sexo, Edad, tri_d1, tri_d2, …)"></textarea><div class="row"><button class="btn sm" id="rsUsePaste">Usar lo pegado</button></div></div>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px"><textarea id="rsPaste" placeholder="Copia la planilla completa, con su fila de códigos (sujeto, sexo, nacimiento, edad, fecha_d1, tri_d1_m1, …)"></textarea><div class="row"><button class="btn sm" id="rsUsePaste">Usar lo pegado</button></div></div>
         </details>
         <p class="msg" id="rsMsg">Sin datos todavía.</p>
         <div id="rsRes" class="stack"></div>
@@ -254,7 +257,7 @@
       </div>
       <div class="grid2" id="cmpSomaBox">
         <div class="stack"><h3>Somatotipo</h3><div class="tablewrap"><table class="res" id="cmpSTable"></table></div><p class="note" id="cmpSNote"></p></div>
-        <div><div class="panelhead"><span class="note">Las flechas siguen el orden cronológico.</span><button class="btn sm" data-png="cmpSoma">PNG</button></div><div class="ech" role="img" id="cmpSoma" style="height:520px" aria-label="Somatocarta con la evolución"></div></div>
+        <div><div class="panelhead"><span class="note">Las flechas siguen el orden cronológico.</span><span class="row"><span class="seg" id="cmpSomaZoom"><button aria-pressed="true" data-z="0">Completa</button><button aria-pressed="false" data-z="1">Detalle</button></span><button class="btn sm" data-png="cmpSoma">PNG</button></span></div><div class="ech" role="img" id="cmpSoma" style="height:520px" aria-label="Somatocarta con la evolución"></div></div>
       </div>
       <div id="cmpPhBox"><h3>Proporcionalidad Phantom</h3><div class="ph" id="cmpPh"></div></div>
       <details id="cmpEtmBox"><summary class="note">Error de medida usado para el cambio mínimo detectable y su fuente</summary><div class="tablewrap" style="margin-top:8px"><table class="res" id="cmpEtm"></table></div></details>

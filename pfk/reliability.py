@@ -216,3 +216,168 @@ def from_evaluations(evals, max_days=14, evaluator=""):
 
 def group_keys():
     return [(g["id"], g["name"], [k for k, *_ in g["vars"]]) for g in GROUPS]
+
+
+# ------------------------------------------------------------------ planilla maestra (xlsx)
+TEMPLATE_MARK = "ANTHROPOS-TEST-RETEST v1"
+
+
+def template_columns(keys, days=2, reps=2):
+    """Códigos de columna: sujeto, sexo, nacimiento, edad, fecha de cada día y cada medida.
+    Con una réplica: «tri_d1»; con varias: «tri_d1_m1», «tri_d1_m2», …"""
+    cols = ["sujeto", "sexo", "nacimiento", "edad"] + [f"fecha_d{d}" for d in range(1, days + 1)]
+    for k in keys:
+        for d in range(1, days + 1):
+            cols += [f"{k}_d{d}"] if reps == 1 else [f"{k}_d{d}_m{r}" for r in range(1, reps + 1)]
+    return cols
+
+
+def _label(code):
+    fixed = {"sujeto": "Sujeto (nombre o código)", "sexo": "Sexo (M/F)", "nacimiento": "Fecha de nacimiento",
+             "edad": "Edad (años; si no hay fecha de nacimiento)"}
+    if code in fixed:
+        return fixed[code]
+    if code.startswith("fecha_d"):
+        return f"Fecha del día {code[7:]}"
+    k, rest = code.split("_d", 1) if "_d" in code and code.split("_d", 1)[0] in VAR else (code, "")
+    d, _, m = rest.partition("_m")
+    return f"{VAR[k].name} ({VAR[k].unit}) · día {d}" + (f" · M{m}" if m else "")
+
+
+def build_template(keys, days=2, reps=2, n=20, evaluator="", note="") -> bytes:
+    """Planilla maestra para el estudio test-retest (xlsx). Fila 1: marca; fila 2: códigos (no editar);
+    fila 3: nombres legibles; desde la fila 4, un sujeto por fila."""
+    import io
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    keys = [k for k in VAR if k in set(keys)]
+    cols = template_columns(keys, days, reps)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Test-retest"
+    ws.append([TEMPLATE_MARK, f"{days} días · {reps} medida(s) por día", evaluator or ""])
+    ws.append(cols)
+    ws.append([_label(c) for c in cols])
+    for i in range(n):
+        ws.append([f"S{i + 1}"] + [None] * (len(cols) - 1))
+    head = PatternFill("solid", fgColor="E8EEF7")
+    for c in ws[2]:
+        c.font = Font(color="8A8984", size=9)
+    for c in ws[3]:
+        c.font, c.fill = Font(bold=True), head
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.row_dimensions[3].height = 48
+    ws.freeze_panes = "B4"
+    for j, c in enumerate(cols, start=1):
+        ws.column_dimensions[ws.cell(2, j).column_letter].width = 16 if j <= 4 + days else 12
+    dv = DataValidation(type="list", formula1='"M,F"', allow_blank=True)
+    ws.add_data_validation(dv)
+    dv.add(f"B4:B{n + 3}")
+    info = wb.create_sheet("Instrucciones")
+    for line in [
+        "Planilla maestra · estudio test-retest de Anthropos",
+        "",
+        f"1. Mide a cada sujeto en {days} días distintos (idealmente 10–20 sujetos o más; mínimo 5).",
+        f"2. Anota {reps} medida(s) por variable cada día" + (": el valor del día es la media de 2 o la mediana de 3."
+                                                            if reps > 1 else "."),
+        "3. Sexo (M/F) y fecha de nacimiento o edad permiten calcular el error típico de Σ6, masas de Kerr y somatotipo.",
+        "4. No cambies la fila 2 (códigos de columna). Puedes agregar filas de sujetos al final.",
+        "5. En Anthropos: Evaluadores · fiabilidad → Nuevo estudio → Cargar la planilla completada.",
+        "",
+        "Unidades: masa en kg; tallas, perímetros, diámetros y longitudes en cm; pliegues en mm.",
+        note,
+    ]:
+        info.append([line])
+    info.column_dimensions["A"].width = 110
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _num(v):
+    if v is None or v == "":
+        return None
+    try:
+        f = float(str(v).replace(",", ".").strip())
+        return f if math.isfinite(f) else None
+    except ValueError:
+        return None
+
+
+def _date(v):
+    if v is None or v == "":
+        return None
+    if isinstance(v, dt.datetime):
+        return v.date()
+    if isinstance(v, dt.date):
+        return v
+    s = str(v).strip()
+    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+        try:
+            return dt.datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def parse_rows(rows) -> tuple[list[dict], list[str]]:
+    """Sujetos del estudio desde las filas de la planilla (también acepta el formato «tri_d1» antiguo).
+    Devuelve (sujetos, avisos). El valor de cada día es el valor final ISAK de sus réplicas."""
+    rows = [list(r) for r in rows if r is not None]
+    hi = next((i for i, r in enumerate(rows) if any(isinstance(c, str) and "_d" in c and c.split("_d", 1)[0] in VAR
+                                                      for c in r)), None)
+    if hi is None:
+        return [], ["No encuentro la fila de códigos (sujeto, sexo, tri_d1_m1, …). Usa la planilla maestra."]
+    H = [str(c or "").strip() for c in rows[hi]]
+    idx = {c.lower(): i for i, c in enumerate(H)}
+    meas = []
+    for i, c in enumerate(H):
+        k, _, rest = c.partition("_d")
+        if k in VAR and rest:
+            d, _, m = rest.partition("_m")
+            if d.isdigit():
+                meas.append((i, k, int(d) - 1, int(m) - 1 if m.isdigit() else 0))
+    subs, warns = [], []
+    for ri, r in enumerate(rows[hi + 1:], start=hi + 2):
+        r = r + [None] * (len(H) - len(r))
+        if r and isinstance(r[0], str) and not _num(r[0]) and r[0].startswith(("Sujeto", "Masa", "Estatura")):
+            continue                                   # fila de nombres legibles
+        reps = {}
+        for i, k, d, m in meas:
+            v = _num(r[i])
+            if v is not None:
+                reps.setdefault(d, {}).setdefault(k, [None, None, None])[m] = v
+        days = [{k: E.final_value(v) for k, v in reps.get(d, {}).items()} for d in range(max(reps) + 1)] if reps else []
+        if sum(1 for d in days if d) < 2:
+            continue
+        sx = str(r[idx["sexo"]] if "sexo" in idx else "").strip().upper()[:1]
+        birth = _date(r[idx["nacimiento"]]) if "nacimiento" in idx else None
+        d1 = _date(r[idx["fecha_d1"]]) if "fecha_d1" in idx else None
+        age = E.age_of(birth, d1) if birth and d1 else _num(r[idx["edad"]]) if "edad" in idx else None
+        name = str(r[idx["sujeto"]] if "sujeto" in idx and r[idx["sujeto"]] not in (None, "") else f"S{len(subs) + 1}")
+        fechas = [str(_date(r[idx[f"fecha_d{d + 1}"]])) if f"fecha_d{d + 1}" in idx and _date(r[idx[f"fecha_d{d + 1}"]])
+                  else "" for d in range(len(days))]
+        if len([f for f in fechas if f]) >= 2 and len(set(f for f in fechas if f)) < len([f for f in fechas if f]):
+            warns.append(f"Fila {ri} ({name}): dos días con la misma fecha; el test-retest pide días distintos.")
+        subs.append({"id": name, "sexo": sx if sx in ("M", "F") else "", "edad": age,
+                     "fechas": fechas, "dias": [d or {} for d in days]})
+    if not subs:
+        warns.append("La planilla no tiene sujetos con datos en dos días.")
+    return subs, warns
+
+
+def parse_template(data: bytes) -> tuple[list[dict], list[str]]:
+    """Lee la planilla maestra (.xlsx) o un CSV con los mismos códigos de columna."""
+    import io
+    try:
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        rows = list(wb.worksheets[0].iter_rows(values_only=True))
+    except Exception:  # noqa: BLE001  — CSV o texto pegado
+        import csv
+        text = data.decode("utf-8-sig", errors="replace")
+        rows = list(csv.reader(io.StringIO(text), delimiter=";" if text.count(";") > text.count(",") else ","))
+    return parse_rows(rows)

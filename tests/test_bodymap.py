@@ -111,3 +111,20 @@ def test_girths_use_muscle_figures_and_skinfolds_skin():
     pe = [r for r in rows if r["tipo"] == "perimetro"]
     assert B.svg_map(pl, "F", "pliegue").count(B.figure_data_uri("piel", "mujer", "anterior")) == 1
     assert B.svg_map(pe, "F", "perimetro").count(B.figure_data_uri("musculo", "mujer", "posterior")) == 1
+
+
+def test_map_labels_only_real_changes():
+    T = _tracking()
+    pct = 1.5 / (Z95 * math.sqrt(2) * (8.0 + 5.7) / 2) * 100
+    T.tem_raw.loc["tri", "etm_pct"] = pct
+    T.tem_raw.loc[["tri", "sub"], "aplicable"] = True
+    T.tem_raw.loc["sub", "etm_pct"] = 50.0                          # error enorme: el cambio no lo supera
+    T.tem_raw.loc["bic", "aplicable"] = False                        # sin umbral propio
+    rows = site_changes(T, ["tri", "sub", "bic"])
+    st = {r["key"]: r["estado"] for r in rows}
+    assert st["tri"] == "disminucion" and st["sub"] == "no_supera" and st["bic"] == "no_disponible"
+    html = B.svg_map(rows, "M", "pliegue")
+    assert "Tríceps" in html and "Subescapular" not in html and "Bíceps" not in html
+    assert "Subescapular" in B.table_html(rows, True)                # el detalle sigue en la tabla
+    html_off = B.svg_map(rows, "M", "pliegue", cmd_on=False)          # sin CMD95: todos con valor
+    assert "Subescapular" in html_off and "Bíceps" in html_off

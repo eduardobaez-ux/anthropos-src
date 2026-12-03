@@ -354,10 +354,10 @@ with tab_seg:
 
             cols_r = C.date_ramp(len(T.evals))
             pts = []
-            for e, col in zip(T.evals, cols_r):
+            for vis, (e, col) in enumerate(zip(T.evals, cols_r), start=1):
                 S = E.somatotype(e.V)
                 if S["ok"]:
-                    pts.append(dict(S, label=e.label, color=col))
+                    pts.append(dict(S, label=e.label, color=col, num=vis))
             if pts:
                 st.markdown("##### Somatotipo")
                 c1, c2 = st.columns(2)

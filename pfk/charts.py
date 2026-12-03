@@ -202,7 +202,9 @@ def composition_stack(T: Tracking, pct=False, title=None):
             customdata=np.stack([kg, kg / T.values["peso"] * 100], axis=1),
             hovertemplate=f"<b>{name}</b><br>%{{x}}<br>%{{customdata[0]:.2f}} kg · %{{customdata[1]:.1f}} %<extra></extra>"))
     fig.update_layout(barmode="stack", bargap=0.45)
-    _base_layout(fig, title, height=420)
+    _base_layout(fig, title, height=440)
+    fig.update_layout(legend=dict(orientation="v", yanchor="top", y=1, x=1.02, xanchor="left", traceorder="reversed",
+                                  font=dict(size=12, color=MUTED)), margin=dict(r=130, t=50 if title else 20))
     fig.update_yaxes(title_text="% del peso" if pct else "kg")
     return fig
 
@@ -260,13 +262,16 @@ def somatochart(points, title=None, path=True, height=560, zoom=False, refs=None
             text=[r["name"]], textposition="bottom center", textfont=dict(size=11, color=MUTED),
             hovertemplate=(f"<b>{r['name']}</b> (referencia)<br>Endo {fmt(r['endo'], 2)} · Meso {fmt(r['meso'], 2)} · "
                            f"Ecto {fmt(r['ecto'], 2)}{extra}<extra></extra>")))
+    numbered = len(points) > 1      # seguimiento: número de visita en el punto; la fecha va en la leyenda al pie
     for i, p in enumerate(points):
         fig.add_trace(go.Scatter(
-            x=[p["X"]], y=[p["Y"]], mode="markers+text", name=p["label"],
-            marker=dict(size=13, color=p["color"], line=dict(color=SURFACE, width=2)),
-            text=[p["label"]], textposition="middle right" if i % 2 == 0 else "middle left",
-            textfont=dict(size=11.5, color=INK),
-            hovertemplate=(f"<b>{p['label']}</b><br>Endo {fmt(p['endo'], 2)} · Meso {fmt(p['meso'], 2)} · "
+            x=[p["X"]], y=[p["Y"]], mode="markers+text" if numbered else "markers",
+            name=f"{p.get('num', i + 1)} · {p['label']}" if numbered else p["label"],
+            marker=dict(size=22 if numbered else 13, color=p["color"], line=dict(color=SURFACE, width=2)),
+            text=[str(p.get("num", i + 1))] if numbered else None, textposition="middle center",
+            textfont=dict(size=12, color="white", family=FONT),
+            hovertemplate=(f"<b>{p.get('num', i + 1) if numbered else ''}{' · ' if numbered else ''}{p['label']}</b><br>"
+                           f"Endo {fmt(p['endo'], 2)} · Meso {fmt(p['meso'], 2)} · "
                            f"Ecto {fmt(p['ecto'], 2)}<br>X {fmt(p['X'], 2)} · Y {fmt(p['Y'], 2)}"
                            + (f"<br>{p['cls']}" if p.get("cls") else "") + "<extra></extra>")))
     if zoom:  # detalle: encuadre alrededor de los puntos, misma relación de aspecto
@@ -278,6 +283,10 @@ def somatochart(points, title=None, path=True, height=560, zoom=False, refs=None
         xs = [p["X"] for p in points + refs] + [-9, 9]
         ys = [p["Y"] for p in points + refs] + [-9, 15]
     _base_layout(fig, title, height=height, legend=len(points) + len(refs) > 1)
+    if len(points) + len(refs) > 1:   # leyenda al pie (fechas de cada visita), no sobre el gráfico
+        fig.update_layout(legend=dict(orientation="h", yanchor="top", y=-0.13, x=0, title_text="Visitas: ",
+                                      font=dict(size=12, color=INK), itemsizing="constant"),
+                          margin=dict(b=110))
     fig.update_xaxes(range=[min(xs) - 1, max(xs) + 1], zeroline=False, showgrid=True, gridcolor=GRID,
                      dtick=0.5 if zoom else 2,
                      title_text="X = ecto − endo")
