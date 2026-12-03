@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from pfk import __version__  # noqa: E402
 
 TOP = f"Anthropos-{__version__}"
-INCLUDE = ["app.py", "ui_protocol.py", "ui_common.py", "ui_reliability.py", "lanzador.py", "README.md", "requirements.txt", "pyproject.toml",
+INCLUDE = ["app.py", "ui_protocol.py", "ui_common.py", "ui_reliability.py", "ui_clasificacion.py", "ui_normas.py", "lanzador.py", "README.md", "requirements.txt", "pyproject.toml",
            ".streamlit/config.toml", "pfk", "plantillas", "instalar", "marca"]
 SKIP_DIRS = {"__pycache__"}
 EXEC = (".sh", ".command")

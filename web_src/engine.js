@@ -590,7 +590,117 @@ const ANTRO = (function () {
     return out;
   }
 
-  return { REF, NoCalc, bmiForAge, omsZ, omsPct, khamisRoche, krCoef, PERFILES, perfilPorEdad, evaluarPerfil, SITES, siteChanges, METRICS, outcomes, propagate, temTable, tracking, typicalError, analyzeStudy, chi2q, MIN_N, GOOD_N, validate, Z95, GROUPS, VAR, TOL, finalValue, replicate, temGroup, ageOf, bsa, kerr, somatotype, somaFrom, classify, sdd, sad, phantom, twoComp, EQS, leeSMM, fourComp, indices, siri, brozek, isF, KERR_NEEDS, SOMA_NEEDS };
+  // ---------- clasificación de los sujetos (texto libre; igual que pfk/clasificacion.py) ----------
+  const clasNorm = t => {
+    let s = String(t == null ? '' : t).replace(/[\u2212\u2013\u2010\u2011]/g, '-').normalize('NFKD')
+      .replace(/[^\x00-\x7f]/g, '').toLowerCase();
+    s = s.replace(/(^|\s)-(?=\d)/g, '$1\u00a7').replace(/[^a-z0-9+\u00a7]+/g, ' ').replace(/\u00a7/g, '-');
+    return s.replace(/\s+/g, ' ').trim();
+  };
+  const clasClean = t => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
+  // items: [{sujeto, valor}] → [{clave, etiqueta, variantes, evaluaciones, sujetos}]
+  function clasValores(items) {
+    const g = {};
+    items.forEach(it => { const v = clasClean(it.valor); if (!v) return; const k = clasNorm(v);
+      const d = g[k] || (g[k] = { clave: k, formas: {}, evaluaciones: 0, suj: new Set() });
+      d.formas[v] = (d.formas[v] || 0) + 1; d.evaluaciones++; d.suj.add(clasNorm(it.sujeto) || it.id); });
+    return Object.values(g).map(d => { const f = Object.entries(d.formas).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      return { clave: d.clave, etiqueta: f[0][0], variantes: f.map(x => x[0]), evaluaciones: d.evaluaciones, sujetos: d.suj.size }; })
+      .sort((a, b) => b.sujetos - a.sujetos || (a.etiqueta.toLowerCase() < b.etiqueta.toLowerCase() ? -1 : a.etiqueta.toLowerCase() > b.etiqueta.toLowerCase() ? 1 : 0));
+  }
+
+  // ---------- grupos de referencia (igual que pfk/normas.py) ----------
+  const NORM_PCTS = [5, 10, 25, 50, 75, 90, 95], NORM_MIN_PCT = 10, NORM_MIN_OK = 20;
+  function normQuantile(xs, p) { const n = xs.length, h = (n - 1) * p / 100, lo = Math.floor(h);
+    return lo + 1 >= n ? xs[lo] : xs[lo] + (h - lo) * (xs[lo + 1] - xs[lo]); }
+  function normStats(values) {
+    const xs = values.filter(x => x != null && isFinite(x)).map(Number).sort((a, b) => a - b), n = xs.length;
+    if (!n) return null;
+    const m = xs.reduce((a, b) => a + b, 0) / n;
+    const de = n > 1 ? Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (n - 1)) : null;
+    let asim = null;
+    if (n > 2 && de) { const m2 = xs.reduce((a, x) => a + (x - m) ** 2, 0) / n, m3 = xs.reduce((a, x) => a + (x - m) ** 3, 0) / n;
+      asim = m2 > 0 ? (m3 / m2 ** 1.5) * Math.sqrt(n * (n - 1)) / (n - 2) : null; }
+    const p = {}; if (n >= NORM_MIN_PCT) NORM_PCTS.forEach(q => { p[String(q)] = normQuantile(xs, q); });
+    return { n, media: m, de, min: xs[0], max: xs[n - 1], asim, p };
+  }
+  function normPasa(it, f) {
+    if (f.sexo && it.sexo !== f.sexo) return false;
+    const lo = f.edad_min, hi = f.edad_max;
+    if (lo != null || hi != null) { if (it.edad == null) return false; const e = Math.floor(it.edad + 1e-9);
+      if ((lo != null && e < lo) || (hi != null && e > hi)) return false; }
+    for (const [campo, vals] of Object.entries(f.campos || {})) {
+      if (!vals || !vals.length) continue;
+      const acc = new Set(vals.map(clasNorm)); if (!acc.has(clasNorm((it.campos || {})[campo] || ''))) return false; }
+    return true;
+  }
+  // items: [{id, sujeto, fecha, sexo, edad, campos}] → una evaluación por sujeto (la más reciente o la primera)
+  function normSelect(items, f) {
+    const best = {}, ultima = (f.sujeto || 'ultima') === 'ultima';
+    const cmp = (a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0;
+    items.forEach(it => { if (!normPasa(it, f)) return; const k = clasNorm(it.sujeto) || it.id, key = [it.fecha || '', it.id], cur = best[k];
+      if (!cur || (ultima ? cmp(key, cur[0]) > 0 : cmp(key, cur[0]) < 0)) best[k] = [key, it]; });
+    return Object.values(best).sort((a, b) => cmp(a[0], b[0])).map(x => x[1]);
+  }
+  const normEstado = n => n < NORM_MIN_PCT ? 'insuficiente' : n < NORM_MIN_OK ? 'preliminar' : 'ok';
+
+  // comparación de un valor con su grupo (igual que normas.compare_value)
+  const NORM_MIN_EMP = 30;
+  const NORM_BANDS = [[5, 'muy_bajo', '▼▼', 'muy por debajo del grupo (< P5)'], [25, 'bajo', '▼', 'por debajo del rango central (P5–P25)'],
+    [75, 'central', '●', 'en el rango central (P25–P75)'], [95, 'alto', '▲', 'por encima del rango central (P75–P95)'],
+    [101, 'muy_alto', '▲▲', 'muy por encima del grupo (> P95)']];
+  const NORM_METODO = { empirico: 'empírico (posición en la muestra, n ≥ 30)', tabla: 'interpolado en los percentiles del grupo', normal: 'estimado con la curva normal a partir de z' };
+  const normBand = pct => (NORM_BANDS.find(b => pct < b[0]) || NORM_BANDS[NORM_BANDS.length - 1]).slice(1);
+  function normPctFromTable(x, p) {
+    const pts = Object.entries(p || {}).filter(([, v]) => v != null).map(([k, v]) => [Number(k), v]).sort((a, b) => a[0] - b[0]);
+    if (pts.length < 2) return null;
+    if (x < pts[0][1]) return ['<', pts[0][0]];
+    if (x > pts[pts.length - 1][1]) return ['>', pts[pts.length - 1][0]];
+    const eq = pts.filter(q => q[1] === x).map(q => q[0]); if (eq.length) return eq.reduce((a, b) => a + b, 0) / eq.length;
+    for (let i = 0; i + 1 < pts.length; i++) { const [q0, v0] = pts[i], [q1, v1] = pts[i + 1]; if (v0 < x && x < v1) return q0 + (x - v0) / (v1 - v0) * (q1 - q0); }
+    return null;
+  }
+  const normPhi = z => 50 * (1 + erf(z / Math.SQRT2));
+  function normCompareValue(x, s, raw) {
+    const out = { valor: x, media: s.media, de: s.de, n: s.n, z: null, pct: null, pct_txt: '', metodo: null, banda: null, flecha: '', lectura: '', alertas: [] };
+    if (x == null) return out;
+    if (s.de) out.z = (x - s.media) / s.de;
+    raw = (raw || []).filter(v => v != null);
+    let pct = null, fuera = null;
+    if (raw.length >= NORM_MIN_EMP) { const below = raw.filter(v => v < x).length, eq = raw.filter(v => v === x).length; pct = 100 * (below + 0.5 * eq) / raw.length; out.metodo = 'empirico'; }
+    else { const t = normPctFromTable(x, s.p);
+      if (Array.isArray(t)) { fuera = t; out.metodo = 'tabla'; } else if (t != null) { pct = t; out.metodo = 'tabla'; }
+      else if (out.z != null) { pct = normPhi(out.z); out.metodo = 'normal';
+        if (s.asim != null && Math.abs(s.asim) > 1) out.alertas.push('distribución asimétrica en el grupo: el percentil estimado con la curva normal puede no ser exacto'); } }
+    if (fuera) { const [sign, q] = fuera; out.pct_txt = sign === '<' ? `< P${q}` : `> P${q}`;
+      const code = sign === '<' && q <= 5 ? 'muy_bajo' : sign === '<' ? 'bajo' : q >= 95 ? 'muy_alto' : 'alto';
+      const b = NORM_BANDS.find(b => b[1] === code); out.banda = b[1]; out.flecha = b[2]; out.lectura = b[3]; }
+    else if (pct != null) { pct = Math.min(Math.max(pct, 0), 100); out.pct = pct;
+      out.pct_txt = pct >= 1 && pct <= 99 ? `P${Math.round(pct)}` : (pct < 1 ? '< P1' : '> P99');
+      [out.banda, out.flecha, out.lectura] = normBand(pct); }
+    if (s.n && s.n < NORM_MIN_OK) out.alertas.push(`grupo pequeño (n = ${s.n}): referencia preliminar`);
+    return out;
+  }
+
+  // deportograma: puntos del radar (igual que normas.radar_points)
+  const NORM_RADAR_Z = 3;
+  const radNum = (v, d) => v.toFixed(d).replace('.', ',').replace('-', '−');
+  function radarPoints(rows, escala, invertir) {
+    const inv = new Set(invertir || []), pts = [], omit = [];
+    rows.forEach(r => { const k = r.key, d = r.dec == null ? 1 : r.dec, val = radNum(r.valor, d) + (r.unidad ? ' ' + r.unidad : '');
+      if (escala === 'z') {
+        if (r.z == null) { omit.push(r.nombre); return; }
+        const z = inv.has(k) ? -r.z : r.z, rr = Math.max(-NORM_RADAR_Z, Math.min(NORM_RADAR_Z, z));
+        pts.push({ key: k, nombre: r.nombre, r: rr, recortado: rr !== z, invertido: inv.has(k), texto: `${val} · z ${r.z > 0 ? '+' : ''}${radNum(r.z, 2)}` });
+      } else {
+        let p = r.pct, fuera = false;
+        if (p == null) { const t = r.pct_txt || ''; if (t.startsWith('< P') || t.startsWith('> P')) { p = parseFloat(t.slice(3)); fuera = true; } else { omit.push(r.nombre); return; } }
+        pts.push({ key: k, nombre: r.nombre, r: inv.has(k) ? 100 - p : p, recortado: fuera, invertido: inv.has(k), texto: `${val} · ${r.pct_txt || ''}` });
+      } });
+    return [pts, omit];
+  }
+
+  return { radarPoints, NORM_BANDS, NORM_METODO, normBand, normPctFromTable, normCompareValue, NORM_PCTS, NORM_MIN_PCT, NORM_MIN_OK, normQuantile, normStats, normSelect, normEstado, clasNorm, clasClean, clasValores, REF, NoCalc, bmiForAge, omsZ, omsPct, khamisRoche, krCoef, PERFILES, perfilPorEdad, evaluarPerfil, SITES, siteChanges, METRICS, outcomes, propagate, temTable, tracking, typicalError, analyzeStudy, chi2q, MIN_N, GOOD_N, validate, Z95, GROUPS, VAR, TOL, finalValue, replicate, temGroup, ageOf, bsa, kerr, somatotype, somaFrom, classify, sdd, sad, phantom, twoComp, EQS, leeSMM, fourComp, indices, siri, brozek, isF, KERR_NEEDS, SOMA_NEEDS };
 })();
 
 

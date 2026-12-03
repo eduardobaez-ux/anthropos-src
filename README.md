@@ -85,6 +85,41 @@ réplicas) y se ajusta en `SEC_MEASURE` / `SEC_MARK`.
 - **Somatotipos de referencia** (pestaña «Evaluación individual»): media de un equipo, de un deporte o una
   evaluación anterior; se dibujan en la somatocarta y se calcula SDD y SAD respecto del evaluado. Se guardan en
   `datos/referencias_somatotipo.json` y aparecen también en los informes.
+- **Clasificación de los sujetos** (para armar grupos de referencia): disciplina o actividad, posición o modalidad,
+  nivel competitivo, categoría y los campos propios que agregues (p. ej., «Categoría de peso», «Club»). No hay
+  listas fijas: se escribe libremente y el campo sugiere los valores ya usados. Mayúsculas, tildes y guiones no
+  separan grupos («Jiu-Jitsu» = «jiu jitsu»), pero sí el signo de una categoría de peso («−76 kg» ≠ «76 kg»). En
+  «Base de evaluaciones» → «Clasificación de los sujetos» se ven los valores con su número de sujetos y se pueden
+  fusionar, renombrar o dejar vacíos, y agregar, renombrar o quitar campos; el cambio se aplica a todas las
+  evaluaciones. Sin disciplina, el sujeto cuenta como población general. Los campos propios se guardan en
+  `datos/clasificacion.json` (web: en el navegador, y viajan con el respaldo de la base).
+- **Grupos de referencia (normas)** (pestaña «📊 Grupos de referencia»; web: sección «Grupos de referencia»): un
+  grupo reúne a los sujetos de la base que cumplen un filtro (sexo, edad cumplida mínima y máxima, y uno o más valores
+  de cada campo de clasificación; «(sin valor)» en la disciplina = población general). Cada sujeto aporta un solo
+  dato (su evaluación más reciente o la primera), así los controles repetidos no inflan n. Por variable (medidas
+  directas, sumatorias, Kerr, somatotipo, IMC e índices) entrega n, media, DE muestral, mínimo, máximo, asimetría
+  (G1) y percentiles P5–P95 por interpolación lineal (tipo 7, como PERCENTIL.INC de Excel). Con n < 10 no hay
+  percentiles; con n < 20 el grupo se marca como referencia preliminar. El grupo se recalcula solo al agregar
+  evaluaciones; los filtros se guardan en `datos/grupos_referencia.json`.
+  - **Normas de la literatura**: se descarga una planilla (.xlsx), se transcriben n, media, DE y, si existen,
+    percentiles, con la cita completa, y se carga. Se rechazan DE ausentes o no positivas y percentiles desordenados.
+  - **Llevar las normas a otro equipo**: «Exportar normas (.json)» guarda solo estadísticos agregados (sin datos
+    individuales, mínimos ni máximos); los grupos propios con menos de 10 sujetos no se exportan. En el otro equipo
+    quedan como grupos importados, congelados en la fecha de exportación.
+- **Comparación con un grupo de referencia** (pestaña «Evaluación individual»; web: «Grupos de referencia» →
+  «Evaluación actual frente a este grupo»): por variable muestra el valor del evaluado, media ± DE del grupo,
+  puntaje z = (valor − media) / DE, percentil y una lectura con flecha y texto (▼▼ < P5, ▼ P5–P25,
+  ● P25–P75, ▲ P75–P95, ▲▲ > P95). El percentil se obtiene, en este orden: posición en la muestra si el grupo es
+  propio y n ≥ 30; interpolación entre los percentiles del grupo; o curva normal a partir de z (con aviso si la
+  variable es asimétrica). Si el evaluado pertenece al grupo se excluye del cálculo. Se avisa cuando el evaluado no
+  corresponde al grupo (sexo, edad o clasificación). Las variables elegidas se guardan en el grupo y la comparación
+  puede ir al informe individual.
+- **Deportograma**: gráfico radar del evaluado frente a su grupo con las variables elegidas para la comparación.
+  Escala en puntaje z (−3 a +3, banda gris ±1 DE, línea discontinua en la media) o en percentil (0–100, banda
+  P25–P75, línea en P50). Cada eje muestra el nombre, el valor y su z o percentil; los valores fuera de escala se
+  dibujan en el borde y se avisa. Opcionalmente se invierte el eje de algunas variables (⇄) para que hacia afuera
+  sea lo favorable en ese deporte (p. ej., pliegues). Puede mostrar la evaluación anterior (línea punteada). La
+  escala y los ejes invertidos se guardan en el grupo; el gráfico va al informe junto con la comparación.
 - **Logotipo institucional** (barra lateral → Institución): aparece en el encabezado de los informes.
 - **Opciones de informe**: líneas para escribir a mano bajo los comentarios; incluir o no las ecuaciones no aplicables.
 - **Modo oscuro**: ⋮ → Settings → Theme (por defecto sigue al sistema). Los gráficos se adaptan; los informes se

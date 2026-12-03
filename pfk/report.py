@@ -56,6 +56,14 @@ footer{margin-top:28px;border-top:1px solid var(--line);padding-top:10px;font-si
  .modebar-container{display:none!important} .keep{break-inside:avoid}}
 """
 
+
+def _clas(ev):
+    from . import clasificacion as CL
+    try:
+        return CL.resumen(ev)
+    except Exception:  # noqa: BLE001
+        return ev.activity
+
 def _mark_svg():
     p = Path(__file__).resolve().parents[1] / "marca" / "logo.svg"
     if not p.exists():
@@ -94,7 +102,7 @@ def _header(kicker, title, ev: Evaluation, extra_meta="", brand=None):
     age = f"{ev.age:.1f} años" if ev.age else "—"
     logo = f'<img src="{brand["logo"]}" style="max-height:56px;margin-bottom:6px">' if brand.get("logo") else ""
     return f"""<header><div>{logo}<div class="kicker">{_MARK}{esc(kicker)}</div><h1>{esc(title)}</h1>
-<div class="who"><b>{esc(ev.name or 'Sin nombre')}</b> · {sex} · {age}{' · ' + esc(ev.activity) if ev.activity else ''}</div></div>
+<div class="who"><b>{esc(ev.name or 'Sin nombre')}</b> · {sex} · {age}{' · ' + esc(_clas(ev)) if _clas(ev) else ''}</div></div>
 <div class="meta">{extra_meta}<br>Antropometrista: <b>{esc(ev.evaluator or '—')}</b>{' · ISAK ' + esc(ev.isak_level) if ev.isak_level else ''}
 <br>{esc(brand.get('lab', ''))}</div></header>"""
 
@@ -373,6 +381,61 @@ def profile_section(ev: Evaluation, prot=None, N=None, fig=True) -> str:
     return "".join(out)
 
 
+def norm_section(cmp, N=None) -> str:
+    """Comparación del evaluado con un grupo de referencia (z, percentil y lectura)."""
+    from . import normas as NM
+    if not cmp or not cmp["rows"]:
+        return ""
+    g = cmp["grupo"]
+    est = {"ok": f"n = {cmp['n']}", "preliminar": f"n = {cmp['n']} · referencia preliminar (n < 20)",
+           "insuficiente": f"n = {cmp['n']} · grupo pequeño: sin percentiles (n < 10)"}[cmp["estado"]]
+    notes = []
+    if cmp["excluido"]:
+        notes.append("El evaluado pertenece al grupo y se excluyó del cálculo para no compararlo consigo mismo.")
+    if cmp["no_corresponde"]:
+        notes.append("Atención: el evaluado no corresponde al grupo (" + ", ".join(cmp["no_corresponde"]) + ").")
+    rows = []
+    for r in cmp["rows"]:
+        d = r["dec"]
+        ms = f'{C.fmt(r["media"], d)} ± {C.fmt(r["de"], d + 1)}' if r["de"] else C.fmt(r["media"], d)
+        al = f'<br><span style="color:#b4541f;font-size:11px">{esc("; ".join(r["alertas"]))}</span>' \
+            if any("asimétrica" in a for a in r["alertas"]) else ""
+        rows.append(f'<tr><td>{esc(r["nombre"])}</td><td>{esc(r["unidad"])}</td><td class="n"><b>{C.fmt(r["valor"], d)}</b></td>'
+                    f'<td class="n">{ms}</td><td class="n">{C.fmt(r["z"], 2, True) if r["z"] is not None else "–"}</td>'
+                    f'<td class="n">{esc(r["pct_txt"] or "–")}</td>'
+                    f'<td>{r["flecha"]} {esc(r["lectura"])}{al}</td></tr>')
+    met = sorted({r["metodo"] for r in cmp["rows"] if r["metodo"]})
+    radar = ""
+    if cmp.get("radar"):
+        rd = cmp["radar"]
+        lab, plab = cmp.get("radar_labels") or ("", "")
+        pts, omit = NM.radar_points(cmp["rows"], rd["escala"], rd.get("invertir"))
+        series = [(lab or "evaluación actual", pts, C.BLUE_DARK, True)]
+        if cmp.get("radar_prev"):
+            series.insert(0, (plab or "evaluación anterior", NM.radar_points(cmp["radar_prev"]["rows"], rd["escala"],
+                                                                         rd.get("invertir"))[0], C.RAMP[1], False))
+        fig = C.deportograma(series, rd["escala"], height=600)
+        if fig is not None:
+            inv = [p["nombre"] for p in pts if p["invertido"]]
+            radar = ("<h3>Deportograma</h3>" + _fig(fig, 600) + '<p class="note">'
+                     + ("Ejes en puntaje z (−3 a +3); banda gris: ±1 DE del grupo; línea discontinua: media."
+                        if rd["escala"] == "z" else "Ejes en percentil (0–100); banda gris: P25–P75 del grupo; línea discontinua: P50.")
+                     + (f" Ejes invertidos (⇄, hacia afuera = menor valor): {esc(', '.join(inv))}." if inv else "")
+                     + (" ▲ valor fuera de la escala, dibujado en el borde." if any(p["recortado"] for p in pts) else "")
+                     + (f" Sin dato en esta escala: {esc(', '.join(omit))}." if omit else "") + "</p>")
+    head = (N.h2 if N else (lambda t, pb=True: f"<section><h2>{t}</h2>"))(f"Comparación con grupo de referencia: {esc(g.get('nombre', ''))}")
+    return (head + f'<p class="note">{esc(NM.describe_group(g))} · {est}</p>'
+            + "".join(f'<p class="note">{esc(x)}</p>' for x in notes)
+            + '<table><thead><tr><th>Variable</th><th></th><th class="n">Evaluado</th><th class="n">Grupo (media ± DE)</th>'
+              '<th class="n">z</th><th class="n">Percentil</th><th>Lectura</th></tr></thead><tbody>' + "".join(rows)
+            + "</tbody></table>"
+            + '<p class="note">z = (valor − media del grupo) / DE. Percentil: '
+            + "; ".join(NM.METODO[m] for m in met)
+            + ". La lectura sitúa al evaluado respecto del grupo (▼▼ < P5, ▼ P5–P25, ● P25–P75, ▲ P75–P95, ▲▲ > P95); "
+              "no es un juicio de valor: que un valor alto o bajo sea favorable depende de la variable y del deporte.</p>"
+            + radar + "</section>")
+
+
 class _Num:
     """Numeración correlativa de secciones (las ausentes no dejan huecos)."""
     def __init__(self):
@@ -521,7 +584,7 @@ def _comparative_report(T: Tracking, opt: Options | None = None, notes="", brand
 
 # =================================================================== INFORME INDIVIDUAL
 def _individual_report(ev: Evaluation, opt: Options | None = None, notes="", brand=None, prev: Evaluation | None = None,
-                       sections=None, refs=None, note_lines=False, eq_all=False):
+                       sections=None, refs=None, note_lines=False, eq_all=False, norma=None):
     """sections: claves de protocols.SECTIONS_IND; None = las del protocolo de la evaluación."""
     from . import protocols as PR
     opt = opt or Options()
@@ -555,6 +618,9 @@ def _individual_report(ev: Evaluation, opt: Options | None = None, notes="", bra
 
     if "perfil" in sections:
         b.append(profile_section(ev, prot, N))
+
+    if norma:
+        b.append(norm_section(norma, N))
 
     if "kerr" in sections and K["ok"]:
         rows = "".join(f'<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:3px;'

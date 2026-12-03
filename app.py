@@ -22,6 +22,7 @@ from pfk.model import Evaluation, Options
 from pfk.tracking import DEFAULT_PANEL, METRIC, METRICS, build_tracking
 from pfk.variables import GROUPS, TOL, VAR, tol_of
 from ui_common import measure_editor
+import ui_clasificacion
 
 from pathlib import Path as _P
 
@@ -104,6 +105,25 @@ def add_files(files):
                         cur["activo"] = cur.get("activo") or ev_.get("activo")
                     store.save_evaluators(ss.evaluators)
                     msgs.append(("ok", f"{f.name}: evaluadores y estudios test-retest importados ({n_new} nuevo(s))"))
+                if isinstance(data, dict) and (isinstance(data.get("grupos"), list) or isinstance(data.get("clasCampos"), list)):
+                    from pfk import clasificacion as CL_
+                    from pfk import normas as N_
+                    if data.get("clasCampos"):          # campos de clasificación propios del respaldo web
+                        ss.clas_campos = CL_._union(ss.get("clas_campos") or CL_.load_campos(), data["clasCampos"])
+                        CL_.save_campos(ss.clas_campos)
+                    if data.get("kind") == "normas":    # archivo de normas agregadas
+                        ss.norm_groups, k = N_.import_aggregates(data, ss.get("norm_groups") or N_.load())
+                        N_.save(ss.norm_groups)
+                        msgs.append(("ok", f"{f.name}: {k} grupos de referencia importados"))
+                        continue
+                    if data.get("grupos"):              # grupos del respaldo web (definiciones y normas)
+                        cur = ss.get("norm_groups") or N_.load()
+                        ids = {g["id"] for g in cur}
+                        new = [g for g in data["grupos"] if isinstance(g, dict) and g.get("id") and g["id"] not in ids]
+                        ss.norm_groups = cur + new
+                        N_.save(ss.norm_groups)
+                        if new:
+                            msgs.append(("ok", f"{f.name}: {len(new)} grupos de referencia importados"))
                 if isinstance(data, dict) and data.get("kind") == "base" and not data.get("records"):
                     continue
                 for o in items:
@@ -187,15 +207,18 @@ with st.sidebar:
 
 # ===================================================================== pestañas
 st.title("Anthropos")
-tab_seg, tab_ind, tab_prot, tab_etm, tab_db = st.tabs(["📈 Seguimiento (comparativo)", "🧍 Evaluación individual",
+tab_seg, tab_ind, tab_prot, tab_etm, tab_db, tab_norm = st.tabs(["📈 Seguimiento (comparativo)", "🧍 Evaluación individual",
                                                        "🧩 Protocolo · nueva evaluación", "🎯 Evaluadores · fiabilidad",
-                                                       "🗂 Base de evaluaciones"])
+                                                       "🗂 Base de evaluaciones", "📊 Grupos de referencia"])
 with tab_prot:
     import ui_protocol
     ui_protocol.render()
 import ui_reliability  # noqa: E402
 with tab_etm:
     ui_reliability.render(opt, brand)
+import ui_normas  # noqa: E402
+with tab_norm:
+    ui_normas.render(opt)
 
 if not ss.evals:
     for t in (tab_seg, tab_ind, tab_db):
@@ -441,10 +464,12 @@ with tab_ind:
         ev.date = f3.date_input("Fecha de evaluación", ev.date or dt.date.today(), format="DD/MM/YYYY")
         ev.birth = f4.date_input("Fecha de nacimiento", ev.birth, format="DD/MM/YYYY",
                                  min_value=dt.date(1920, 1, 1), max_value=dt.date.today())
-        f1, f2, f3 = st.columns(3)
-        ev.activity = f1.text_input("Deporte o actividad", ev.activity)
-        ev.evaluator = f2.text_input("Antropometrista", ev.evaluator)
-        ev.isak_level = f3.text_input("Nivel ISAK", ev.isak_level)
+        f1, f2 = st.columns(2)
+        ev.evaluator = f1.text_input("Antropometrista", ev.evaluator)
+        ev.isak_level = f2.text_input("Nivel ISAK", ev.isak_level)
+        st.caption("Clasificación del sujeto (para los grupos de referencia; texto libre, se ordena en «Base de evaluaciones»)")
+        if ui_clasificacion.form_for(ev, eid):
+            ss.saved.discard(ev.id)
         if ev.age:
             st.caption(f"Edad: {ev.age:.1f} años")
         if ev.age is not None and ev.age < 18 or ev.talla_madre or ev.talla_padre:
@@ -505,6 +530,8 @@ with tab_ind:
             st.plotly_chart(figs_i["imc_edad_oms"], **PLOT)
     elif ev.age is None:
         st.caption("Registra la fecha de nacimiento para ver el perfil por edad (niños y jóvenes o adulto mayor).")
+    import ui_normas
+    norma_i = ui_normas.individual_block(ev, opt, eid, prev)
     if K["ok"]:
         st.markdown("##### Fraccionamiento en 5 componentes (Kerr, 1988)")
         c1, c2 = st.columns([3, 2])
@@ -605,7 +632,8 @@ with tab_ind:
     lines_i = o1.checkbox("Dejar líneas para escribir a mano", True, key=f"lines_{eid}")
     eq_all = o2.checkbox("Incluir también las ecuaciones no aplicables", False, key=f"eqall_{eid}")
     html_i = RP.individual_report(ev, opt, notes=notes_i, brand=brand, prev=prev, sections=sec_ind or [],
-                                  refs=ss.refs if ss.get("ref_on", True) else [], note_lines=lines_i, eq_all=eq_all)
+                                  refs=ss.refs if ss.get("ref_on", True) else [], note_lines=lines_i, eq_all=eq_all,
+                                  norma=norma_i)
     base_i = f"evaluacion_{store.athlete_key(ev.name).replace(' ', '_')}_{ev.date}"
     e1, e2, e3, e4 = st.columns(4)
     e1.download_button("📄 Informe HTML", html_i, f"{base_i}.html", "text/html", width="stretch")
@@ -630,6 +658,8 @@ with tab_ind:
 
 # --------------------------------------------------------------------- BASE
 with tab_db:
+    from pfk import clasificacion as CL
+    clas_cols = [c for c in ui_clasificacion._campos() if any(CL.get(e, c) for e in ss.evals.values())]
     rows = []
     for e in sorted(ss.evals.values(), key=lambda e: (store.athlete_key(e.name), e.date or dt.date.min)):
         o = {}
@@ -639,7 +669,7 @@ with tab_db:
         except Exception:  # noqa: BLE001
             pass
         rows.append({"id": e.id, "Evaluado": e.name, "Fecha": e.date, "Sexo": e.sex, "Edad": round(e.age, 1) if e.age else None,
-                     "Actividad": e.activity, "Masa kg": o.get("peso"), "Σ6 mm": o.get("s6"),
+                     "Disciplina": e.activity, **{c: CL.get(e, c) for c in clas_cols}, "Masa kg": o.get("peso"), "Σ6 mm": o.get("s6"),
                      "Adiposa %": o.get("adip_pct"), "Muscular kg": o.get("musc_kg"),
                      "Alertas": len(e.warnings), "Guardada": "✔" if e.id in ss.saved else "—", "Archivo": e.source})
     df = pd.DataFrame(rows)
@@ -654,3 +684,5 @@ with tab_db:
             ss.evals.pop(i, None)
             ss.saved.discard(i)
         st.rerun()
+    st.divider()
+    ui_clasificacion.render_admin()

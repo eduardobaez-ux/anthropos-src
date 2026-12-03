@@ -15,7 +15,7 @@ if ($App -ne $Src) {
   $py = Join-Path $App ".venv\Scripts\python.exe"
   if (Test-Path $py) { & $py (Join-Path $App "lanzador.py") --stop 2>$null | Out-Null }
   New-Item -ItemType Directory -Force -Path $App | Out-Null
-  foreach ($i in "app.py","ui_protocol.py","ui_common.py","ui_reliability.py","lanzador.py","pfk","marca","plantillas","instalar","README.md","requirements.txt","pyproject.toml",".streamlit") {
+  foreach ($i in "app.py","ui_protocol.py","ui_common.py","ui_reliability.py","ui_clasificacion.py","ui_normas.py","lanzador.py","pfk","marca","plantillas","instalar","README.md","requirements.txt","pyproject.toml",".streamlit") {
     $s = Join-Path $Src $i
     if (Test-Path $s) {
       $d = Join-Path $App $i

@@ -20,13 +20,16 @@
       <label>Fecha de nacimiento<input id="iNac" type="date"></label>
       <label>Fecha de evaluación<input id="iFecha" type="date"></label>
       <label>Edad (años)<input id="iEdad" type="number" step="0.1" min="2" max="100" placeholder="se calcula"></label>
-      <label>Deporte o actividad<input id="iAct" type="text"></label>
+      <label>Disciplina o actividad<input id="iAct" type="text" list="dl_act" placeholder="vacío = población general" autocomplete="off"></label>
       <label>Población de referencia<select id="iPop"><option value="deportista">Deportista</option><option value="general">Población general</option><option value="infantil">Niño o adolescente</option></select></label>
       <label>Etnia (solo ecuación de Lee)<select id="iEtnia"><option value="">No especificada / blanca / hispana</option><option value="asiatica">Asiática</option><option value="afro">Afrodescendiente</option></select></label>
       <label>Antropometrista<input id="iEval" type="text"></label>
       <label>Nivel ISAK<select id="iNivel"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
       <label>Equipo<input id="iEquipo" type="text" placeholder="balanza, calibres, plicómetro, cinta"></label>
     </div>
+    <div class="note" style="margin-top:10px">Clasificación del sujeto (texto libre; sirve para armar grupos de referencia). Al escribir aparecen los valores ya usados; se ordenan en «Base de evaluaciones».</div>
+    <div class="form" id="clasForm"></div>
+    <datalist id="dl_act"></datalist><div id="clasLists" hidden></div>
     <details id="pfPadres"><summary class="note">Niños y jóvenes: tallas de los padres biológicos (para la talla adulta predicha de Khamis–Roche)</summary>
       <div class="form" style="margin-top:8px">
         <label>Talla de la madre (cm)<input id="iTMadre" type="number" step="0.1" min="120" max="210"></label>
@@ -224,7 +227,17 @@
       <span class="note" id="dbCount"></span>
     </div>
     <div class="msg" id="dbMsg">Guarda la evaluación actual o importa tus PFK. Marca 2 a 6 evaluaciones (o «Comparar todas» en un evaluado) para compararlas.</div>
-    <div class="tablewrap"><table id="dbTable"><thead><tr><th>Comparar</th><th class="num">Fecha</th><th>Actividad</th><th class="num">Masa kg</th><th class="num">Σ6 mm</th><th class="num">Adiposa %</th><th class="num">Muscular kg</th><th class="num">Somatotipo</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="tablewrap"><table id="dbTable"><thead><tr><th>Comparar</th><th class="num">Fecha</th><th>Clasificación</th><th class="num">Masa kg</th><th class="num">Σ6 mm</th><th class="num">Adiposa %</th><th class="num">Muscular kg</th><th class="num">Somatotipo</th><th></th></tr></thead><tbody></tbody></table></div>
+    <details id="clasAdmin" class="stack" style="margin:10px 0"><summary><b>Clasificación de los sujetos</b> <span class="note">— fusionar escrituras distintas, renombrar valores y campos, agregar campos propios</span></summary>
+      <p class="note">Los cambios se aplican a todas las evaluaciones guardadas en este navegador.</p>
+      <div class="row"><label class="note">Campo <select id="caCampo"></select></label><span class="note" id="caSin"></span></div>
+      <div class="tablewrap"><table id="caTable"><thead><tr><th></th><th>Valor</th><th class="num">Sujetos</th><th class="num">Evaluaciones</th><th>Escrituras</th></tr></thead><tbody></tbody></table></div>
+      <div class="row"><label class="note">Nuevo valor para los marcados <input id="caHacia" type="text" list="caDl" autocomplete="off" placeholder="existente o nuevo"></label><datalist id="caDl"></datalist>
+        <button class="btn primary sm" id="caApply">Renombrar o fusionar</button><button class="btn sm" id="caBorrar">Dejar vacíos</button></div>
+      <div class="row" style="margin-top:8px"><label class="note">Campo nuevo <input id="caNuevo" type="text" placeholder="p. ej., Categoría de peso"></label><button class="btn sm" id="caAdd">Agregar campo</button>
+        <label class="note">Renombrar el campo elegido <input id="caRen" type="text"></label><button class="btn sm" id="caRenBtn">Renombrar</button><button class="btn sm" id="caDel">Quitar campo</button></div>
+      <div class="msg" id="caMsg"></div>
+    </details>
     <div class="row"><span class="note" id="cmpCount"></span><button class="btn sm" id="cmpClear">Quitar selección</button></div>
     <p class="note" id="cmpHint">Selecciona al menos 2 evaluaciones para ver la comparación.</p>
     <div id="cmpBox" hidden class="stack">
@@ -268,8 +281,41 @@
     </div>
   </section>
 
+  <section class="card" id="secNorm">
+    <h2><span class="n">9</span>Grupos de referencia (normas)</h2>
+    <p class="note">Un grupo reúne a los sujetos de la base que cumplen un filtro (sexo, edad y clasificación) y calcula, por variable, n, media, DE, mínimo, máximo y percentiles P5–P95. Cada sujeto aporta un solo dato y el grupo se recalcula a medida que guardas evaluaciones. También puedes cargar normas publicadas (media ± DE, percentiles) o grupos exportados desde otro equipo.</p>
+    <div class="row"><label class="note">Grupo <select id="ngSel"></select></label><button class="btn sm" id="ngNew">Nuevo grupo con mi base</button><button class="btn sm" id="ngDel">Eliminar grupo</button></div>
+    <div id="ngEdit" class="stack"></div>
+    <p id="ngInfo"></p>
+    <details id="ngSubs" hidden><summary class="note">Sujetos incluidos</summary><div class="tablewrap"><table id="ngSubsT"><thead><tr><th>Evaluado</th><th class="num">Fecha</th><th>Sexo</th><th class="num">Edad</th><th>Clasificación</th></tr></thead><tbody></tbody></table></div></details>
+    <div class="tablewrap"><table class="res" id="ngTable"></table></div>
+    <p class="note" id="ngFoot" hidden>DE muestral (n − 1). Percentiles por interpolación lineal (tipo 7, como PERCENTIL.INC de Excel), solo con n ≥ 10. Asimetría |G1| &gt; 1: distribución sesgada (frecuente en pliegues); en esas variables conviene preferir percentiles a puntajes z.</p>
+    <div class="row"><button class="btn sm" id="ngCsv">Estadísticos (CSV)</button></div>
+    <div id="ngCmpBox" class="stack" hidden style="margin-top:14px">
+      <h3>Evaluación actual frente a este grupo</h3>
+      <p class="note" id="ngCmpInfo"></p>
+      <details><summary class="note">Variables de la comparación (se guardan en el grupo y servirán para el deportograma)</summary><div id="ngVars" class="ngvars"></div></details>
+      <div class="tablewrap"><table class="res" id="ngCmpT"></table></div>
+      <p class="note" id="ngCmpFoot"></p>
+      <h3>Deportograma</h3>
+      <div class="row"><label class="note">Escala <select id="ngEsc"><option value="z">Puntaje z (−3 a +3)</option><option value="pct">Percentil (0–100)</option></select></label>
+        <label class="note" id="ngPrevL" hidden><input type="checkbox" id="ngPrev" checked> Mostrar la evaluación anterior</label></div>
+      <details><summary class="note">Invertir ejes (opcional: hacia afuera = menor valor, p. ej., pliegues o masa adiposa)</summary><div id="ngInv" class="ngvars"></div></details>
+      <div class="ech" id="ngRadar" style="height:520px"></div>
+      <p class="note" id="ngRadarFoot"></p>
+      <label class="note"><input type="checkbox" id="ngRep" checked> Incluir esta comparación en el reporte</label>
+    </div>
+    <h3 style="margin-top:14px">Normas de la literatura y traslado entre equipos</h3>
+    <p class="note">Planilla: transcribe media ± DE (y percentiles si el estudio los informa) con la cita completa. Exportar normas lleva solo estadísticos agregados, sin datos individuales ni mínimos ni máximos; los grupos propios con menos de 10 sujetos no se exportan.</p>
+    <div class="row"><button class="btn" id="ngTpl">Planilla de normas (.xlsx)</button>
+      <label class="btn"><input type="file" id="ngLit" accept=".xlsx" style="position:absolute;width:1px;height:1px;opacity:0">Cargar planilla completada</label>
+      <button class="btn" id="ngExp">Exportar normas (.json)</button>
+      <label class="btn"><input type="file" id="ngImp" accept=".json" style="position:absolute;width:1px;height:1px;opacity:0">Importar normas (.json)</label></div>
+    <div class="msg" id="ngMsg"></div>
+  </section>
+
   <section class="card">
-    <h2><span class="n">9</span>Reporte</h2>
+    <h2><span class="n">10</span>Reporte</h2>
     <p class="note">Informe A4: composición corporal en 5 componentes e índices, ecuaciones con sus alertas, somatotipo con somatocarta, perfil Phantom, medidas con su ETM y comentarios con métodos y referencias. Las páginas siguen el «Informe tipo» del protocolo (paso 2).</p>
     <div class="opts" style="align-items:flex-start;flex-direction:column;gap:6px">
       <label style="width:100%;flex-direction:column;align-items:stretch;gap:4px">Comentarios del evaluador<textarea id="rNotes" placeholder="Observaciones, recomendaciones, próximos pasos… Los saltos de línea se respetan."></textarea></label>

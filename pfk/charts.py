@@ -546,6 +546,46 @@ def bmi_for_age_chart(points, sex, title=None, height=420):
 
 
 # =================================================================== exportación estática
+def deportograma(series, escala="z", title=None, height=560):
+    """Radar del evaluado frente a su grupo. series: [(etiqueta, puntos de normas.radar_points, color, actual)].
+    Banda del grupo: ±1 DE (z) o P25–P75 (percentil); línea central: media (z = 0) o P50."""
+    import plotly.graph_objects as go
+    base = series[-1][1]
+    if len(base) < 3:
+        return None
+    lo, hi, band, mid = ((-3, 3, (-1, 1), 0) if escala == "z" else (0, 100, (25, 75), 50))
+    theta = [p["nombre"] + (" ⇄" if p["invertido"] else "") + "<br><span style='font-size:11px'>"
+             + p["texto"] + "</span>" for p in base]
+    th = theta + theta[:1]
+    fig = go.Figure()
+    # banda del grupo como anillo (contorno exterior y luego interior en sentido contrario)
+    fig.add_trace(go.Scatterpolar(r=[band[1]] * len(th) + [band[0]] * len(th), theta=th + th[::-1], fill="toself",
+                                  mode="lines", fillcolor=BAND, line=dict(width=0), hoverinfo="skip",
+                                  name="grupo: ±1 DE" if escala == "z" else "grupo: P25–P75"))
+    fig.add_trace(go.Scatterpolar(r=[mid] * len(th), theta=th, mode="lines", line=dict(color=MUTED, width=1.4, dash="dash"),
+                                  hoverinfo="skip", name="media del grupo" if escala == "z" else "P50 del grupo"))
+    for label, pts, color, actual in series:
+        by = {p["key"]: p for p in pts}
+        rr = [by[p["key"]]["r"] if p["key"] in by else None for p in base]
+        sym = ["triangle-up" if p["key"] in by and by[p["key"]]["recortado"] else "circle" for p in base]
+        fig.add_trace(go.Scatterpolar(
+            r=rr + rr[:1], theta=th, mode="lines+markers", name=label, connectgaps=True,
+            line=dict(color=color, width=2.6 if actual else 1.6, dash=None if actual else "dot"),
+            marker=dict(size=9 if actual else 7, color=color, symbol=sym + sym[:1], line=dict(color=SURFACE, width=1.5)),
+            customdata=[by[p["key"]]["texto"] if p["key"] in by else "" for p in base] + [""],
+            hovertemplate="%{customdata}<extra>" + label + "</extra>"))
+    _base_layout(fig, title, height)
+    ticks = [-3, -2, -1, 0, 1, 2, 3] if escala == "z" else [0, 25, 50, 75, 100]
+    fig.update_layout(
+        polar=dict(bgcolor=SURFACE, hole=0,
+                   radialaxis=dict(range=[lo, hi], tickvals=ticks, ticktext=[(f"{t:+d}" if t else "0").replace("-", "−") if escala == "z" else f"P{t}" for t in ticks],
+                                   gridcolor=GRID, linecolor=GRID, tickfont=dict(size=10, color=FAINT), angle=90, tickangle=90),
+                   angularaxis=dict(gridcolor=GRID, linecolor=GRID, tickfont=dict(size=11.5, color=INK), direction="clockwise", rotation=90)),
+        margin=dict(l=120, r=120, t=80 if title else 50, b=95),
+        legend=dict(orientation="h", yanchor="top", y=-0.1, x=0.5, xanchor="center"))
+    return fig
+
+
 def export_figure(fig, path, scale=3, width=None, height=None):
     """Exporta a PNG/SVG/PDF según la extensión. Requiere kaleido + Chrome
     (si falta, ejecuta una vez: `plotly_get_chrome`)."""

@@ -180,10 +180,12 @@ def render():
         bd = f3.date_input("Fecha de nacimiento", None, format="DD/MM/YYYY", min_value=dt.date(1920, 1, 1),
                            key=f"bd_{nv}")
         ed = f4.date_input("Fecha de evaluación", dt.date.today(), format="DD/MM/YYYY", key=f"ed_{nv}")
-        f1, f2, f3 = st.columns(3)
-        act = f1.text_input("Deporte o actividad", key=f"act_{nv}")
-        evl = f2.text_input("Antropometrista", st.session_state.cfg.get("evaluator", ""), key=f"evl_{nv}")
-        lvl = f3.selectbox("Nivel ISAK", ["", "1", "2", "3", "4"], key=f"lvl_{nv}")
+        f1, f2 = st.columns(2)
+        evl = f1.text_input("Antropometrista", st.session_state.cfg.get("evaluator", ""), key=f"evl_{nv}")
+        lvl = f2.selectbox("Nivel ISAK", ["", "1", "2", "3", "4"], key=f"lvl_{nv}")
+        st.caption("Clasificación del sujeto (texto libre; deja vacío lo que no corresponda: sin disciplina = población general)")
+        import ui_clasificacion
+        clas = ui_clasificacion.form({}, f"new{nv}")
         tm = tp = None
         om = op = ""
         if getattr(bp, "perfil", "") == "ninos":
@@ -207,9 +209,10 @@ def render():
         if not nm:
             st.error("Falta el nombre o código del evaluado.")
             return
-        ev = Evaluation(name=nm, sex=sx, birth=bd, date=ed, activity=act, evaluator=evl, isak_level=lvl, M=dict(M),
+        ev = Evaluation(name=nm, sex=sx, birth=bd, date=ed, evaluator=evl, isak_level=lvl, M=dict(M),
                         talla_madre=tm, talla_padre=tp, origen_madre=om if tm else "", origen_padre=op if tp else "",
                         protocol=bp.id)
+        ui_clasificacion.apply(ev, clas)
         ev.validate()
         ss.evals[ev.id] = ev
         ss.new_ver = nv + 1

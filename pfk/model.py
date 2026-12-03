@@ -50,6 +50,8 @@ class Evaluation:
     talla_padre: float | None = None
     origen_madre: str = ""       # «medida» | «informada»
     origen_padre: str = ""
+    # clasificación libre (posición, nivel competitivo, categoría, campos propios); la disciplina va en activity
+    clas: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if not self.uid:
@@ -141,7 +143,8 @@ class Evaluation:
                 "date_cell": self.date_cell.isoformat() if self.date_cell else None,
                 "protocol": self.protocol, "uid": self.uid,
                 "talla_madre": self.talla_madre, "talla_padre": self.talla_padre,
-                "origen_madre": self.origen_madre, "origen_padre": self.origen_padre}
+                "origen_madre": self.origen_madre, "origen_padre": self.origen_padre,
+                "clasificacion": {k: v for k, v in (self.clas or {}).items() if str(v or "").strip()}}
 
     @classmethod
     def from_dict(cls, o):
@@ -167,6 +170,8 @@ class Evaluation:
             talla_madre=_num(o.get("talla_madre", info.get("iTMadre"))),
             talla_padre=_num(o.get("talla_padre", info.get("iTPadre"))),
             origen_madre=o.get("origen_madre") or info.get("iTMadreO", ""),
-            origen_padre=o.get("origen_padre") or info.get("iTPadreO", ""))
+            origen_padre=o.get("origen_padre") or info.get("iTPadreO", ""),
+            clas={str(k): str(v).strip() for k, v in (o.get("clasificacion") or info.get("clas") or {}).items()
+                  if str(v or "").strip()})
         ev.validate()
         return ev
