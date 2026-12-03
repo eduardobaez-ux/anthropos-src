@@ -366,7 +366,7 @@ def kerr_bars(K, title=None):
     fig = go.Figure(go.Bar(
         y=[c["name"] for c in comp][::-1], x=[c["kg"] for c in comp][::-1], orientation="h",
         marker=dict(color=[COMP_COLORS[c["k"]] for c in comp][::-1], line=dict(color=SURFACE, width=2)),
-        text=[f"{fmt(c['kg'], 2)} kg · {fmt(c['pctPeso'], 1)} %" for c in comp][::-1], textposition="outside",
+        text=[f"{fmt(c['kg'], 1)} kg · {fmt(c['pctPeso'], 1)} %" for c in comp][::-1], textposition="outside",
         textfont=dict(color=INK, size=12.5), cliponaxis=False,
         hovertemplate="<b>%{y}</b><br>%{x:.2f} kg<extra></extra>"))
     _base_layout(fig, title, height=300, legend=False)
@@ -377,13 +377,21 @@ def kerr_bars(K, title=None):
 
 
 def kerr_donut(K, title=None):
+    """Las 5 masas en kg: los mismos valores que las barras (y el mismo % del peso en el detalle).
+    Las porciones son proporcionales a la suma de las 5 masas (masa estructurada), que puede diferir del
+    peso medido; por eso no se rotulan con «% del peso», que no suma 100."""
     comp = K["comp"]
-    fig = go.Figure(go.Pie(labels=[c["name"] for c in comp], values=[c["kg"] for c in comp], hole=0.58, sort=False,
-                           marker=dict(colors=[COMP_COLORS[c["k"]] for c in comp], line=dict(color=SURFACE, width=2)),
-                           textinfo="percent", texttemplate="%{percent:.1%}", textfont=dict(size=12),
-                           hovertemplate="<b>%{label}</b><br>%{value:.2f} kg · %{percent}<extra></extra>"))
+    tot = sum(c["kg"] for c in comp)
+    fig = go.Figure(go.Pie(
+        labels=[c["name"] for c in comp], values=[c["kg"] for c in comp], hole=0.58, sort=False,
+        marker=dict(colors=[COMP_COLORS[c["k"]] for c in comp], line=dict(color=SURFACE, width=2)),
+        text=[f"{fmt(c['kg'], 1)} kg" if c["kg"] / tot >= 0.07 else "" for c in comp], textinfo="text",
+        textposition="inside", insidetextorientation="horizontal", textfont=dict(size=12),
+        customdata=[[fmt(c["kg"], 2), fmt(c["pctPeso"], 1), fmt(c["kg"] / tot * 100, 1)] for c in comp],
+        hovertemplate="<b>%{label}</b><br>%{customdata[0]} kg · %{customdata[1]} % del peso"
+                      "<br>%{customdata[2]} % de la masa estructurada<extra></extra>"))
     fig.add_annotation(text=f"<b>{fmt(K['est'], 1)} kg</b><br><span style='font-size:11px;color:{MUTED}'>"
-                            f"masa estructurada</span>", showarrow=False, font=dict(size=17))
+                            f"suma de las 5 masas</span>", showarrow=False, font=dict(size=17))
     _base_layout(fig, title, height=340)
     fig.update_layout(legend=dict(orientation="v", y=0.5, x=1.02, yanchor="middle"))
     return fig

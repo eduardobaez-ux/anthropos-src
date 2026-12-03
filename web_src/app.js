@@ -440,7 +440,8 @@ function kerrE(el){
   const tipK=(i)=>{ const x=K.comp[i], p=PK&&PK.comp[i]; return tBox(x.name,C[KC[i]],[tRow('Masa',fmt(x.kg,2)+' kg'),tRow('% del peso',fmt(x.pctPeso,1)+' %'),tRow('% estructurado',fmt(x.kg/tot*100,1)+' %')].concat(p?[tRow('Anterior',fmt(p.kg,2)+' kg'),tRow('Δ',sg(x.kg-p.kg,2)+' kg',x.kg-p.kg>=0?C.ok:C.bad)]:[])); };
   const series=[
     {type:'pie',radius:[pieR*0.6,pieR],center:[pieCx,'50%'],avoidLabelOverlap:false,padAngle:1.2,itemStyle:{borderRadius:4,borderColor:C.surface,borderWidth:2},
-      label:{show:true,position:'inside',formatter:q=>q.percent>4?fmt(q.percent,1)+'%':'',color:'#fff',fontWeight:600,fontSize:11,fontFamily:EF.sans},
+      // mismos valores que las barras (kg); el % del peso va en el detalle (no suma 100: la masa estructurada difiere del peso)
+      label:{show:true,position:'inside',formatter:q=>q.percent>=7?fmt(q.value,1)+' kg':'',color:'#fff',fontWeight:600,fontSize:11,fontFamily:EF.sans},
       emphasis:{scale:true,scaleSize:6,label:{fontSize:12.5}},
       tooltip:{formatter:q=>tipK(q.dataIndex)},
       data:K.comp.map((x,i)=>({name:x.name,value:x.kg,itemStyle:{color:C[KC[i]]}}))},
@@ -459,7 +460,7 @@ function kerrE(el){
     yAxis:{type:'category',inverse:true,data:cats,axisLine:{show:false},axisTick:{show:false},axisLabel:{color:C.muted,fontFamily:EF.sans,fontSize:11.5,margin:10}},
     graphic:[
       {type:'text',silent:true,x:pieCx,y:el.clientHeight/2-9,style:{text:fmt(K.est,1)+' kg',fill:C.ink,font:`700 ${narrow?15:18}px ${EF.mono}`,align:'center',verticalAlign:'middle'}},
-      {type:'text',silent:true,x:pieCx,y:el.clientHeight/2+12,style:{text:'peso estructurado',fill:C.muted,font:`10.5px ${EF.sans}`,align:'center',verticalAlign:'middle'}}],
+      {type:'text',silent:true,x:pieCx,y:el.clientHeight/2+12,style:{text:'suma de las 5 masas',fill:C.muted,font:`10.5px ${EF.sans}`,align:'center',verticalAlign:'middle'}}],
     series},{notMerge:true});
 }
 

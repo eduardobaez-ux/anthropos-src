@@ -35,3 +35,21 @@ def test_report_options_and_light_theme():
 def test_replicate_status_needs_third():
     r = E.replicate([2.8, 3.4, None], 5)
     assert r["needThird"] and abs(r["diffPct"] - 19.35) < 0.01
+
+
+def test_kerr_donut_and_bars_show_the_same_numbers():
+    """La torta y las barras de Kerr muestran los mismos kg (antes la torta daba % de la masa estructurada)."""
+    import re
+    from pfk import charts as C
+    from pfk import engine as E
+    from tests._ficticio import evaluacion
+    ev = evaluacion(0)
+    K = E.kerr(ev.V, ev.sex, ev.age)
+    bars, donut = C.kerr_bars(K), C.kerr_donut(K)
+    bar_kg = [re.match(r"([\d,]+) kg", t).group(1) for t in bars.data[0].text]
+    pie = donut.data[0]
+    shown = [t.replace(" kg", "") for t in pie.text if t]
+    assert shown and all(v in bar_kg for v in shown)                     # mismos números, mismo redondeo
+    assert pie.textinfo == "text" and "%{percent" not in (pie.hovertemplate or "")
+    for c, cd in zip(K["comp"], pie.customdata):          # el % del peso del detalle es el de las barras
+        assert cd[1] == C.fmt(c["pctPeso"], 1)
